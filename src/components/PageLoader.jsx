@@ -47,8 +47,8 @@ export function TopProgressBar({ routeKey }) {
 
 /**
  * YouTube-style loading page: thin crimson top progress bar, clean header shell
- * with pill search bar, collapsed left rail, filter chips, and a 16:9 thumbnail
- * + avatar card skeleton grid. Zero watch artwork.
+ * with pill search bar, collapsed left rail, filter chips, and a square card
+ * + avatar skeleton grid. Zero watch artwork.
  */
 export function PageLoader({ label = 'Loading Luxe Store', exiting = false }) {
   return (
@@ -87,7 +87,7 @@ export function PageLoader({ label = 'Loading Luxe Store', exiting = false }) {
         </div>
       </header>
 
-      {/* Main Layout: Left Mini-Rail + Chip Strip + 16:9 Feed Grid */}
+      {/* Main Layout: Left Mini-Rail + Chip Strip + Square Feed Grid */}
       <div className="pl-yt-body" aria-hidden="true">
         <aside className="pl-yt-rail">
           {RAIL_ITEMS.map((item) => (
@@ -110,7 +110,7 @@ export function PageLoader({ label = 'Loading Luxe Store', exiting = false }) {
             ))}
           </div>
 
-          {/* 16:9 Card Skeleton Grid */}
+          {/* Square Card Skeleton Grid */}
           <div className="pl-yt-grid">
             {FEED_CARDS.map((card) => (
               <div key={card} className="pl-yt-card">

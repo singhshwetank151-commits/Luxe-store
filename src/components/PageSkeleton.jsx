@@ -37,7 +37,7 @@ export function CollectionSkeleton() {
       {/* Desktop Stage + Right Rail Skeleton */}
       <div className="sk-desktop-stage">
         <div className="sk-stage-center">
-          <div className="sk-bone sk-watch-silhouette" />
+          <div className="sk-bone sk-media-square" />
           <div className="sk-stage-btns">
             <span className="sk-bone sk-btn-lg" />
             <span className="sk-bone sk-btn-lg" />
@@ -237,7 +237,7 @@ export function HeroSkeleton() {
           <span className="sk-bone sk-btn-lg sk-mt-8" />
         </div>
         <div className="sk-hero-visual">
-          <div className="sk-bone sk-watch-silhouette" />
+          <div className="sk-bone sk-media-square" />
         </div>
       </div>
     </main>
