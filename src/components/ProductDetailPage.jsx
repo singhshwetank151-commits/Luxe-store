@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { getDefaultVariant, getProductById } from '../data/catalog';
+import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
 import './ProductDetailPage.css';
+
+function handleWatchImgError(e) {
+  const img = e.currentTarget;
+  if (img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = FALLBACK_WATCH_IMAGE;
+}
 
 export function ProductDetailPage({ productId }) {
   const { products } = useCatalog();
@@ -96,7 +103,7 @@ export function ProductDetailPage({ productId }) {
 
   const safeImageIndex =
     galleryImages.length > 0 ? Math.min(activeImageIndex, galleryImages.length - 1) : 0;
-  const currentImage = galleryImages[safeImageIndex] || product.image;
+  const currentImage = galleryImages[safeImageIndex] || product.image || FALLBACK_WATCH_IMAGE;
   const hasMultipleImages = galleryImages.length > 1;
 
   const stepImage = (delta) => {
@@ -142,6 +149,7 @@ export function ProductDetailPage({ productId }) {
                 src={currentImage}
                 alt={`${product.title}${hasMultipleImages ? ` — photo ${safeImageIndex + 1} of ${galleryImages.length}` : ''}`}
                 className="pdp-img"
+                onError={handleWatchImgError}
               />
 
               {hasMultipleImages && (
@@ -181,7 +189,11 @@ export function ProductDetailPage({ productId }) {
                     className={`pdp-thumb-btn ${idx === safeImageIndex ? 'is-active' : ''}`}
                     onClick={() => setActiveImageIndex(idx)}
                   >
-                    <img src={imgUrl} alt={`${product.title} thumbnail ${idx + 1}`} />
+                    <img
+                      src={imgUrl}
+                      alt={`${product.title} thumbnail ${idx + 1}`}
+                      onError={handleWatchImgError}
+                    />
                   </button>
                 ))}
               </div>

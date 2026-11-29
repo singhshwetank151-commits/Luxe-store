@@ -212,14 +212,17 @@
 }
 
 .pdp-variant-btn {
-  height: 40px;
-  padding: 0 16px;
+  min-height: 40px;
+  height: auto;
+  padding: 8px 16px;
   background-color: transparent;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-control);
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
   cursor: pointer;
   transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), color 160ms var(--ease-out);
 }

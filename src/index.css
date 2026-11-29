@@ -282,39 +282,49 @@ body,
   font-weight: 500;
 }
 
-/* Hero Section */
+/* Desktop-hidden mobile interior controls */
+.mobile-header-brand,
+.mobile-interior-account-btn {
+  display: none;
+}
+
+.account-active-corner-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--semantic-positive);
+}
+
+/* Hero Section — Dedicated Non-Overlapping Two-Column Editorial Grid */
 .hero-section {
   position: relative;
   width: 100%;
-  min-height: 100vh;
-  height: 100dvh;
+  min-height: 100dvh;
   background-color: var(--bg-page);
+  display: flex;
+  align-items: center;
+  padding: 88px 48px 72px;
   overflow: hidden;
 }
 
-/* Calm Static Horological Chapter Ring */
-.ring-3d-layer {
-  position: absolute;
-  top: 52%;
-  left: 55.5%;
-  transform: translate(-50%, -50%);
-  width: clamp(420px, 50vw, 700px);
-  pointer-events: none;
-  z-index: 5;
-}
-
-.ring-3d-svg {
-  display: block;
+.hero-grid {
   width: 100%;
-  height: auto;
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(300px, 0.92fr) minmax(340px, 1.08fr);
+  align-items: center;
+  gap: 40px;
 }
 
-/* Left Content */
+/* Left Brand Column */
 .hero-left {
-  position: absolute;
-  top: 22%;
-  left: 48px;
+  position: relative;
   z-index: 20;
+  max-width: 520px;
   animation: fadeRise 380ms var(--ease-out) both;
 }
 
@@ -329,16 +339,28 @@ body,
 .hero-title {
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(56px, 6.8vw, 96px);
+  font-size: clamp(52px, 6.2vw, 92px);
   line-height: 1.04;
   letter-spacing: -0.02em;
   color: var(--text-primary);
-  margin-bottom: 32px;
+  margin-bottom: 20px;
   user-select: none;
 }
 
 .hero-title span {
   display: block;
+}
+
+.editorial-text,
+.hero-editorial-copy {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: clamp(16px, 1.45vw, 20px);
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+  margin-bottom: 28px;
+  max-width: 44ch;
 }
 
 .hero-actions {
@@ -375,42 +397,45 @@ body,
   transform: scale(0.98);
 }
 
-/* Right Editorial Copy */
-.hero-editorial {
-  position: absolute;
-  top: 24%;
-  left: 44%;
-  right: 48px;
-  max-width: 520px;
-  z-index: 15;
-  text-align: left;
-  animation: fadeRise 380ms var(--ease-out) 60ms both;
+/* Right Centerpiece Watch Column (contained, never overlaps text or CTA) */
+.hero-visual {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(320px, 56dvh, 560px);
+  padding: 16px;
 }
 
-.editorial-text {
-  font-family: var(--font-sans);
-  font-weight: 400;
-  font-size: clamp(18px, 1.8vw, 24px);
-  line-height: 1.45;
-  letter-spacing: 0;
-  color: var(--text-secondary);
-}
-
-/* Centerpiece Product Watch */
-.hero-watch-container {
+/* Calm Static Horological Chapter Ring centered behind the watch */
+.ring-3d-layer {
   position: absolute;
-  left: 55.5%;
-  top: 46%;
-  transform: translateX(-50%);
-  z-index: 22;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(94%, 560px);
   pointer-events: none;
-  width: clamp(500px, 60vw, 900px);
-  animation: watchRise 440ms var(--ease-out) 100ms both;
+  z-index: 5;
+}
+
+.ring-3d-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.hero-watch-container {
+  position: relative;
+  z-index: 15;
+  pointer-events: none;
+  width: min(100%, 620px);
+  animation: fadeRise 440ms var(--ease-out) 100ms both;
 }
 
 .hero-watch-img {
   display: block;
   width: 100%;
+  max-height: 64dvh;
   height: auto;
   object-fit: contain;
   filter: drop-shadow(0 18px 28px rgba(18, 2, 4, 0.45));
@@ -449,27 +474,21 @@ body,
     padding: 0 24px;
   }
 
-  .hero-left {
-    top: 18%;
-    left: 24px;
+  .hero-section {
+    padding: 84px 28px 72px;
   }
 
-  .hero-editorial {
-    top: 20%;
-    left: 42%;
-    right: 24px;
+  .hero-grid {
+    grid-template-columns: minmax(260px, 0.95fr) minmax(280px, 1.05fr);
+    gap: 24px;
   }
 
-  .ring-3d-layer {
-    top: 56%;
-    left: 54%;
-    width: clamp(340px, 60vw, 520px);
+  .hero-visual {
+    min-height: 320px;
   }
 
-  .hero-watch-container {
-    top: 50%;
-    left: 54%;
-    width: clamp(440px, 74vw, 680px);
+  .hero-watch-img {
+    max-height: 50dvh;
   }
 }
 
@@ -537,6 +556,36 @@ body,
     transition: background-color 160ms var(--ease-out);
   }
 
+  .mobile-header-brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    left: 50%;
+    top: calc(env(safe-area-inset-top) + 28px);
+    transform: translate(-50%, -50%);
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-family: var(--font-serif);
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    padding: 6px 10px;
+    border-radius: var(--radius-control);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .mobile-interior-account-btn {
+    display: inline-flex;
+  }
+
+  .mobile-interior-account-btn.is-active {
+    background-color: rgba(255, 240, 220, 0.12);
+    border-color: var(--border-hairline);
+  }
+
   .nav-links,
   .header-desktop-only {
     display: none;
@@ -562,7 +611,7 @@ body,
   }
 
   .header-actions {
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
     margin-left: auto;
   }
@@ -730,31 +779,33 @@ body,
   .hero-section {
     min-height: 100dvh;
     height: auto;
-    padding: calc(80px + env(safe-area-inset-top)) 20px calc(72px + env(safe-area-inset-bottom));
+    padding: calc(76px + env(safe-area-inset-top)) 20px calc(76px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
   }
 
-  .ring-3d-layer {
-    top: 390px;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(88vw, 340px);
+  .hero-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
   }
 
   .hero-left {
-    position: relative;
-    top: auto;
-    left: auto;
+    max-width: 100%;
     margin-top: 8px;
-    width: 100%;
   }
 
   .hero-title {
     font-size: clamp(44px, 12vw, 56px);
     line-height: 1.04;
-    margin-bottom: 24px;
+    margin-bottom: 16px;
+  }
+
+  .editorial-text,
+  .hero-editorial-copy {
+    font-size: 15px;
+    line-height: 1.55;
+    margin-bottom: 20px;
   }
 
   .shop-now-btn {
@@ -762,29 +813,21 @@ body,
     padding: 0 24px;
   }
 
-  .hero-editorial {
-    position: relative;
-    top: auto;
-    left: auto;
-    right: auto;
-    margin-top: 24px;
-    max-width: 100%;
+  .hero-visual {
+    min-height: 240px;
+    padding: 8px 0;
   }
 
-  .editorial-text {
-    font-size: 16px;
-    line-height: 1.5;
+  .ring-3d-layer {
+    width: min(86vw, 310px);
   }
 
   .hero-watch-container {
-    position: relative;
-    left: auto;
-    top: auto;
-    transform: none;
-    align-self: center;
-    width: min(92vw, 360px);
-    margin: 24px auto 8px;
-    animation: fadeRise 400ms var(--ease-out) 80ms both;
+    width: min(90vw, 340px);
+  }
+
+  .hero-watch-img {
+    max-height: 260px;
   }
 
   .social-bar {

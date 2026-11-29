@@ -32,8 +32,16 @@ import {
   isAdminRoutePath,
   normalizeAdminRoutePath,
 } from '../src/lib/adminRoute.js';
+import fs from 'node:fs';
 import { formatInr, STORE_CURRENCY } from '../src/lib/currency.js';
-import { PRODUCTS, mapSupabaseProduct, mergeCatalogProducts } from '../src/data/catalog.js';
+import {
+  PRODUCTS,
+  buildCleanEditionLabel,
+  isEligibleStorefrontProduct,
+  mapSupabaseProduct,
+  mergeCatalogProducts,
+  normalizeCatalogCopy,
+} from '../src/data/catalog.js';
 import {
   aggregateProductViews,
   buildTrackingCsv,
@@ -443,6 +451,7 @@ test('Live Supabase catalog mapping: maps INR prices and merges cleanly with fal
       slug: 'sovereign-tourbillon-live',
       sku: 'LS-LIVE-01',
       selling_price: 45000,
+      main_image_url: 'https://example.supabase.co/watch.png',
     },
   ]);
   assert.equal(merged[0].id, 'db-watch-1');
@@ -642,6 +651,95 @@ test('Visitor & product tracking aggregation: counts visits per person/product, 
   assert.ok(csv.includes('Aarav Mehta,aarav@example.com'));
   assert.ok(csv.includes('Aurelia 18K Gold Skeleton,2,105,Yes,No'));
 });
+
+test('Catalog hygiene & copy integrity: purges replica/low-tier/non-watch items, fixes Masserati & gold PVD, unifies 2-year warranty, prevents mid-word pill truncation', () => {
+  // No static product claims solid 18K gold or 5-year warranty
+  for (const p of PRODUCTS) {
+    const joined = `${p.title} ${p.subtitle} ${p.description} ${p.specs.join(' ')}`;
+    assert.equal(/18K\s+Solid\s+Yellow\s+Gold|solid\s+18K\s+yellow\s+gold/i.test(joined), false);
+    assert.equal(/5[\s-]*year/i.test(joined), false);
+    assert.equal(/2-Year Mechanical Warranty/i.test(joined), true);
+  }
+
+  // Copy normalization fixes Masserati, solid gold, and warranty inconsistencies
+  assert.equal(normalizeCatalogCopy('Masserati Edition'), 'Maserati Edition');
+  assert.equal(normalizeCatalogCopy('18K Solid Yellow Gold'), '18K Gold PVD 316L Steel');
+  assert.equal(normalizeCatalogCopy('5-year international warranty'), '2-year mechanical warranty');
+
+  // Untruncated PDP variant pill labels never cut words in half
+  const pill = buildCleanEditionLabel(
+    'Precision automatic chronograph with openworked skeleton architecture and sapphire crystal'
+  );
+  assert.ok(pill.length <= 34);
+  assert.equal(pill.endsWith(' '), false);
+  assert.equal(pill, 'Precision automatic chronograph');
+
+  // Purges ₹1,249–₹2,249 replica listings, perfumes, Men's Purses, Goggles, and missing-image rows
+  const badRows = [
+    {
+      id: 'b1',
+      name: 'Masserati Competizione Watch',
+      selling_price: 1899,
+      main_image_url: 'https://example.supabase.co/x.png',
+    },
+    {
+      id: 'b2',
+      name: 'Luxury Oud Perfume 100ml',
+      selling_price: 6500,
+      categories: { name: 'Perfumes' },
+      main_image_url: 'https://example.supabase.co/p.png',
+    },
+    {
+      id: 'b3',
+      name: 'Leather Bifold',
+      selling_price: 7500,
+      categories: { name: "Men's Purses" },
+      main_image_url: 'https://example.supabase.co/w.png',
+    },
+    {
+      id: 'b4',
+      name: 'Aviator Shades',
+      selling_price: 6200,
+      categories: { name: 'Goggles' },
+      main_image_url: 'https://example.supabase.co/g.png',
+    },
+    {
+      id: 'b5',
+      name: 'Blank Card Watch',
+      selling_price: 18500,
+      main_image_url: '',
+    },
+  ];
+
+  for (const row of badRows) {
+    assert.equal(
+      isEligibleStorefrontProduct(row),
+      false,
+      `Expected ineligible item ${row.name} to be purged`
+    );
+  }
+
+  assert.equal(
+    isEligibleStorefrontProduct({
+      id: 'ok-1',
+      name: 'Atelier Tourbillon Steel',
+      selling_price: 22500,
+      categories: { name: 'Mechanical Skeleton' },
+      main_image_url: 'https://example.supabase.co/atelier.png',
+    }),
+    true
+  );
+});
+
+test('SEO sitemap.xml: exists, is valid XML, and includes core storefront routes', () => {
+  const xml = fs.readFileSync(new URL('../public/sitemap.xml', import.meta.url), 'utf8');
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(xml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
+  assert.ok(xml.includes('/collection</loc>'));
+  assert.ok(xml.includes('/product/sovereign-silver-skeleton-chronograph</loc>'));
+  assert.ok(xml.trim().endsWith('</urlset>'));
+});
+
 
 
 

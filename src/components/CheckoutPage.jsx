@@ -819,7 +819,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
                   <div className="chk-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />
-                    <span>Authenticity certificate and 5-year warranty included</span>
+                    <span>Authenticity certificate and 2-year mechanical warranty included</span>
                   </div>
                 </aside>
               </div>

@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Check, ShoppingBag, ArrowUpRight } from 'lucide-react';
 import { RUNWAY_LOOKS } from '../data/runwayLooks';
-import { getProductById } from '../data/catalog';
+import { FALLBACK_WATCH_IMAGE, getProductById } from '../data/catalog';
 import { trackProductEvent } from '../lib/analytics';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import './RunwayLookbook.css';
 
 const MAX_LOOKS = 24;
+
+function handleWatchImageError(e) {
+  const img = e.currentTarget;
+  if (img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = FALLBACK_WATCH_IMAGE;
+}
 
 function getDepthStyle(rawOffset, total, hasScrolled) {
   let offset = ((rawOffset % total) + total) % total;
@@ -60,6 +67,15 @@ function getDepthStyle(rawOffset, total, hasScrolled) {
 export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   const { products: catalogProducts } = useCatalog();
 
+  const productLookup = useMemo(() => {
+    const map = new Map();
+    for (const p of catalogProducts) {
+      map.set(p.id, p);
+      if (p.slug) map.set(p.slug, p);
+    }
+    return map;
+  }, [catalogProducts]);
+
   const looks = useMemo(() => {
     if (propLooks) return propLooks.slice(0, MAX_LOOKS);
     const liveExtras = catalogProducts
@@ -68,17 +84,17 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         id: `live-look-${p.id}`,
         lookNumber: String(idx + 1).padStart(2, '0'),
         title: p.title,
-        modelImage: p.image,
+        modelImage: p.image || FALLBACK_WATCH_IMAGE,
         modelAlt: p.title,
         productIds: [p.id],
       }));
     const liveSlugs = new Set(catalogProducts.filter((p) => p.source === 'supabase').map((p) => p.slug));
     const curatedRemaining = RUNWAY_LOOKS.filter((look) => {
-      const prod = getProductById(look.productIds[0]);
+      const prod = productLookup.get(look.productIds[0]) || getProductById(look.productIds[0]);
       return prod && !liveSlugs.has(prod.slug);
     });
     return [...liveExtras, ...curatedRemaining].slice(0, MAX_LOOKS);
-  }, [propLooks, catalogProducts]);
+  }, [propLooks, catalogProducts, productLookup]);
 
   const totalLooks = looks.length;
 
@@ -115,12 +131,13 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     () =>
       looks
         .map((look, lookIdx) => {
-          const product = getProductById(look.productIds[0]);
+          const product =
+            productLookup.get(look.productIds[0]) || getProductById(look.productIds[0]);
           if (!product) return null;
           return { look, lookIdx, product };
         })
         .filter(Boolean),
-    [looks]
+    [looks, productLookup]
   );
 
   // Sync active look cleanly from right-side scroll menu position
@@ -191,7 +208,9 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   );
 
   const activeLook = looks[activeIndex] || looks[0];
-  const featuredProduct = activeLook ? getProductById(activeLook.productIds[0]) : null;
+  const featuredProduct = activeLook
+    ? productLookup.get(activeLook.productIds[0]) || getProductById(activeLook.productIds[0])
+    : null;
 
   // Record a Collection showcase focus view when shopper lingers >= 2.5s on a watch
   useEffect(() => {
@@ -318,10 +337,11 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                   </button>
 
                   <img
-                    src={product.image}
+                    src={product.image || FALLBACK_WATCH_IMAGE}
                     alt={product.title}
                     className="rlb-mgrid-img"
-                    loading="lazy"
+                    loading={index < 6 ? 'eager' : 'lazy'}
+                    onError={handleWatchImageError}
                   />
                   <div className="rlb-mgrid-shadow" aria-hidden="true" />
                 </div>
@@ -364,10 +384,11 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                 aria-hidden={!isFront}
               >
                 <img
-                  src={look.modelImage}
+                  src={look.modelImage || FALLBACK_WATCH_IMAGE}
                   alt={look.modelAlt}
                   className="rlb-model-img"
                   draggable={false}
+                  onError={handleWatchImageError}
                 />
                 <div className="rlb-floor-shadow" />
               </div>
@@ -454,10 +475,11 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
               >
                 <div className="rlb-card-media">
                   <img
-                    src={product.image}
+                    src={product.image || FALLBACK_WATCH_IMAGE}
                     alt={product.title}
                     className="rlb-card-img"
-                    loading="lazy"
+                    loading={idx < 6 ? 'eager' : 'lazy'}
+                    onError={handleWatchImageError}
                   />
                 </div>
 

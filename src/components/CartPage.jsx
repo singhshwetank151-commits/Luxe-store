@@ -325,7 +325,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
 
                   <div className="cp-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />
-                    <span>Authenticity certificate and 5-year international warranty</span>
+                    <span>Authenticity certificate and 2-year mechanical warranty</span>
                   </div>
                 </aside>
               </div>

@@ -17,6 +17,11 @@ export function Header() {
   const { isAuthenticated, user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Close mobile drawer whenever route changes (including browser back/forward)
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [route.view, route.productId]);
+
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
 
@@ -63,7 +68,7 @@ export function Header() {
   return (
     <>
       <header
-        className={`site-header ${isHome ? 'is-home' : ''} ${
+        className={`site-header ${isHome ? 'is-home' : 'is-interior'} ${
           mobileMenuOpen && !isHome ? 'is-menu-open' : ''
         }`}
       >
@@ -71,7 +76,7 @@ export function Header() {
           <button
             type="button"
             className={`logo-grid ${mobileMenuOpen ? 'is-open' : ''}`}
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Luxe Store menu and home'}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-left-header"
             onClick={handleLogoClick}
@@ -80,6 +85,17 @@ export function Header() {
             <span className="logo-dot" />
             <span className="logo-dot" />
             <span className="logo-dot" />
+          </button>
+        )}
+
+        {!isHome && (
+          <button
+            type="button"
+            className="mobile-header-brand"
+            aria-label="Luxe Store Home"
+            onClick={() => handleMobileNavigate('/')}
+          >
+            Luxe Store
           </button>
         )}
 
@@ -131,6 +147,23 @@ export function Header() {
             <span>{isAuthenticated ? 'Profile' : 'Sign in'}</span>
             {isAuthenticated && <span className="account-active-inline-dot" aria-hidden="true" />}
           </button>
+
+          {!isHome && (
+            <button
+              type="button"
+              className={`icon-btn mobile-interior-account-btn ${
+                route.view === 'signin' || route.view === 'profile' || route.view === 'account'
+                  ? 'is-active'
+                  : ''
+              }`}
+              aria-label={isAuthenticated ? 'Profile' : 'Sign in'}
+              onClick={() => handleMobileNavigate(isAuthenticated ? '/profile' : '/signin')}
+            >
+              <CircleUserRound size={18} strokeWidth={1.5} />
+              {isAuthenticated && <span className="account-active-corner-dot" aria-hidden="true" />}
+            </button>
+          )}
+
           <button
             type="button"
             className="icon-btn icon-btn-basket"
@@ -161,81 +194,81 @@ export function Header() {
             aria-label="Mobile Navigation"
             aria-hidden={!mobileMenuOpen}
           >
-        <div className="mobile-nav-top">
-          <span className="mobile-nav-brand">Luxe Store</span>
-          <button
-            type="button"
-            className="mobile-nav-close"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <X size={16} strokeWidth={1.5} />
-          </button>
-        </div>
+            <div className="mobile-nav-top">
+              <span className="mobile-nav-brand">Luxe Store</span>
+              <button
+                type="button"
+                className="mobile-nav-close"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+            </div>
 
-        <nav className="mobile-nav-list" aria-label="Mobile Menu Links">
-          <button
-            type="button"
-            className={`mobile-nav-item ${route.view === 'home' ? 'is-active' : ''}`}
-            onClick={() => handleMobileNavigate('/')}
-          >
-            <Home size={16} strokeWidth={1.5} />
-            <span>Home</span>
-          </button>
+            <nav className="mobile-nav-list" aria-label="Mobile Menu Links">
+              <button
+                type="button"
+                className={`mobile-nav-item ${route.view === 'home' ? 'is-active' : ''}`}
+                onClick={() => handleMobileNavigate('/')}
+              >
+                <Home size={16} strokeWidth={1.5} />
+                <span>Home</span>
+              </button>
 
-          <button
-            type="button"
-            className={`mobile-nav-item ${
-              route.view === 'collection' || route.view === 'product' ? 'is-active' : ''
-            }`}
-            onClick={() => handleMobileNavigate('/collection')}
-          >
-            <LayoutGrid size={16} strokeWidth={1.5} />
-            <span>Collection</span>
-          </button>
+              <button
+                type="button"
+                className={`mobile-nav-item ${
+                  route.view === 'collection' || route.view === 'product' ? 'is-active' : ''
+                }`}
+                onClick={() => handleMobileNavigate('/collection')}
+              >
+                <LayoutGrid size={16} strokeWidth={1.5} />
+                <span>Collection</span>
+              </button>
 
-          <button
-            type="button"
-            className={`mobile-nav-item ${
-              route.view === 'cart' || route.view === 'checkout' ? 'is-active' : ''
-            }`}
-            onClick={() => handleMobileNavigate('/cart')}
-          >
-            <ShoppingBasket size={16} strokeWidth={1.5} />
-            <span>Bag</span>
-            {cartCount > 0 && <span className="mobile-nav-badge">{cartCount}</span>}
-          </button>
+              <button
+                type="button"
+                className={`mobile-nav-item ${
+                  route.view === 'cart' || route.view === 'checkout' ? 'is-active' : ''
+                }`}
+                onClick={() => handleMobileNavigate('/cart')}
+              >
+                <ShoppingBasket size={16} strokeWidth={1.5} />
+                <span>Bag</span>
+                {cartCount > 0 && <span className="mobile-nav-badge">{cartCount}</span>}
+              </button>
 
-          <button
-            type="button"
-            className={`mobile-nav-item ${
-              route.view === 'signin' || route.view === 'profile' || route.view === 'account'
-                ? 'is-active'
-                : ''
-            }`}
-            onClick={() => handleMobileNavigate(isAuthenticated ? '/profile' : '/signin')}
-          >
-            <CircleUserRound size={16} strokeWidth={1.5} />
-            <span>{isAuthenticated ? 'Profile' : 'Sign in'}</span>
-            {isAuthenticated && <span className="account-active-inline-dot" aria-hidden="true" />}
-          </button>
+              <button
+                type="button"
+                className={`mobile-nav-item ${
+                  route.view === 'signin' || route.view === 'profile' || route.view === 'account'
+                    ? 'is-active'
+                    : ''
+                }`}
+                onClick={() => handleMobileNavigate(isAuthenticated ? '/profile' : '/signin')}
+              >
+                <CircleUserRound size={16} strokeWidth={1.5} />
+                <span>{isAuthenticated ? 'Profile' : 'Sign in'}</span>
+                {isAuthenticated && <span className="account-active-inline-dot" aria-hidden="true" />}
+              </button>
 
-          {user?.isAdmin && (
-            <button
-              type="button"
-              className={`mobile-nav-item ${route.view === 'admin' ? 'is-active' : ''}`}
-              onClick={() => handleMobileNavigate(ADMIN_ROUTE_PATH)}
-            >
-              <ShieldCheck size={16} strokeWidth={1.5} />
-              <span>Admin</span>
-            </button>
-          )}
-        </nav>
+              {user?.isAdmin && (
+                <button
+                  type="button"
+                  className={`mobile-nav-item ${route.view === 'admin' ? 'is-active' : ''}`}
+                  onClick={() => handleMobileNavigate(ADMIN_ROUTE_PATH)}
+                >
+                  <ShieldCheck size={16} strokeWidth={1.5} />
+                  <span>Admin</span>
+                </button>
+              )}
+            </nav>
 
-        <div className="mobile-nav-foot">
-          <span>Mechanical skeleton atelier</span>
-        </div>
-      </aside>
+            <div className="mobile-nav-foot">
+              <span>Mechanical skeleton atelier</span>
+            </div>
+          </aside>
         </>
       )}
     </>

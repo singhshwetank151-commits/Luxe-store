@@ -6,3 +6,5 @@ Disallow: /profile
 Disallow: /account
 Disallow: /cart
 Disallow: /checkout
+
+Sitemap: https://singhshwetank151-commits.github.io/Luxe-store/sitemap.xml
