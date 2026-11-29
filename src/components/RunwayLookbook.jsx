@@ -4,6 +4,7 @@ import { RUNWAY_LOOKS } from '../data/runwayLooks';
 import { FALLBACK_WATCH_IMAGE, getProductById } from '../data/catalog';
 import { trackProductEvent } from '../lib/analytics';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
+import { CollectionSkeleton } from './PageSkeleton';
 import './RunwayLookbook.css';
 
 const MAX_LOOKS = 24;
@@ -65,7 +66,7 @@ function getDepthStyle(rawOffset, total, hasScrolled) {
 }
 
 export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
-  const { products: catalogProducts } = useCatalog();
+  const { products: catalogProducts, loading: catalogLoading } = useCatalog();
 
   const productLookup = useMemo(() => {
     const map = new Map();
@@ -275,7 +276,9 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     navigate('/checkout');
   };
 
-  if (!activeLook) return null;
+  if (!activeLook) {
+    return catalogLoading ? <CollectionSkeleton /> : null;
+  }
 
   return (
     <section

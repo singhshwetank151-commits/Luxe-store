@@ -6,6 +6,8 @@ import { RouterProvider } from './context/RouterContext';
 import { useRouter } from './context/storeHooks';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
+import { PageLoader } from './components/PageLoader';
+import { PageSkeleton } from './components/PageSkeleton';
 
 const RunwayLookbook = lazy(() =>
   import('./components/RunwayLookbook').then((m) => ({ default: m.RunwayLookbook }))
@@ -27,6 +29,23 @@ function AppRoutes() {
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine === false : false
   );
+  const [bootStage, setBootStage] = useState('visible'); // 'visible' | 'exiting' | 'done'
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setBootStage('done');
+      return undefined;
+    }
+    const exitTimer = window.setTimeout(() => setBootStage('exiting'), 380);
+    const doneTimer = window.setTimeout(() => setBootStage('done'), 680);
+    return () => {
+      window.clearTimeout(exitTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -41,13 +60,19 @@ function AppRoutes() {
 
   return (
     <>
+      {bootStage !== 'done' && (
+        <PageLoader
+          label="Preparing collection"
+          exiting={bootStage === 'exiting'}
+        />
+      )}
       <Header />
       {isOffline && (
         <div className="offline-banner" role="status" aria-live="polite">
           You are offline. Changes will not save until connection returns.
         </div>
       )}
-      <Suspense fallback={null}>
+      <Suspense fallback={<PageSkeleton view={route.view} />}>
         {route.view === 'collection' && (
           <main>
             <RunwayLookbook />

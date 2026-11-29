@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
+import { ProductDetailSkeleton } from './PageSkeleton';
 import './ProductDetailPage.css';
 
 function handleWatchImgError(e) {
@@ -13,7 +14,7 @@ function handleWatchImgError(e) {
 }
 
 export function ProductDetailPage({ productId }) {
-  const { products } = useCatalog();
+  const { products, loading: catalogLoading } = useCatalog();
   const product = useMemo(
     () =>
       products.find((p) => p.id === productId || p.slug === productId || p.sku === productId) ||
@@ -86,6 +87,10 @@ export function ProductDetailPage({ productId }) {
     }
     return product.image ? [product.image] : [];
   }, [product]);
+
+  if (!product && catalogLoading) {
+    return <ProductDetailSkeleton />;
+  }
 
   if (!product) {
     return (

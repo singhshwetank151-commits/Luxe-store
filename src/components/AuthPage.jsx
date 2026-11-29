@@ -7,6 +7,7 @@ import {
   consumePostLoginRedirect,
   sanitizeAuthUrlError,
 } from '../lib/security';
+import { AuthSkeleton } from './PageSkeleton';
 import './AuthPage.css';
 
 const SUPABASE_PROVIDERS_URL =
@@ -308,17 +309,7 @@ export function AuthPage() {
   };
 
   if (authLoading) {
-    return (
-      <main className="auth-page">
-        <div className="auth-container">
-          <section className="auth-card">
-            <span className="auth-eyebrow">Luxe Store Private Client</span>
-            <h1 className="auth-title">Verifying session</h1>
-            <p className="auth-subtitle">Connecting securely to Supabase Auth.</p>
-          </section>
-        </div>
-      </main>
-    );
+    return <AuthSkeleton />;
   }
 
   return (

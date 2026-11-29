@@ -43,6 +43,8 @@ import {
 import { AdminCatalogManager } from './admin/AdminCatalogManager';
 import { AdminStoreSettings } from './admin/AdminStoreSettings';
 import { AdminTrackingPanel } from './admin/AdminTrackingPanel';
+import { PageLoader } from './PageLoader';
+import { AdminSkeleton } from './PageSkeleton';
 import './AdminPanel.css';
 
 const LOCKOUT_STORAGE_KEY = 'luxe_ops_auth_guard_v1';
@@ -870,17 +872,7 @@ export function AdminPanel() {
   };
 
   if (authLoading) {
-    return (
-      <main className="adm-page">
-        <div className="adm-shell">
-          <section className="adm-gate-card">
-            <span className="adm-eyebrow">Luxe Store Operations</span>
-            <h1 className="adm-title">Verifying admin privileges</h1>
-            <p className="adm-subtitle">Checking server role and session integrity.</p>
-          </section>
-        </div>
-      </main>
-    );
+    return <PageLoader label="Verifying operator session" />;
   }
 
   // GATE 1: NOT SIGNED IN
@@ -1122,6 +1114,10 @@ export function AdminPanel() {
           })}
         </nav>
 
+        {loadingData && !analytics && orders.length === 0 && adminProducts.length === 0 ? (
+          <AdminSkeleton inline />
+        ) : (
+          <>
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
           <section className="adm-section" aria-label="Analytics Overview">
@@ -1683,6 +1679,8 @@ export function AdminPanel() {
               </div>
             </div>
           </section>
+        )}
+          </>
         )}
       </div>
 

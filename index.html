@@ -12,8 +12,51 @@
       href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400&family=Inter:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background-color: #760c15;
+        color: #fff0dc;
+      }
+      #boot-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        background-color: #760c15;
+        color: #fff0dc;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      #boot-loader .boot-brand {
+        font-family: 'Cinzel Decorative', Georgia, serif;
+        font-size: 24px;
+        letter-spacing: 0.02em;
+      }
+      #boot-loader .boot-caption {
+        font-size: 13px;
+        color: rgba(255, 240, 220, 0.56);
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-loader" role="status" aria-label="Loading Luxe Store">
+      <svg width="72" height="72" viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="54" fill="#5e0911" stroke="rgba(255,240,220,0.22)" stroke-width="1.25" />
+        <line x1="60" y1="10" x2="60" y2="18" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="110" y1="60" x2="102" y2="60" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="60" y1="110" x2="60" y2="102" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="10" y1="60" x2="18" y2="60" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="60" y1="66" x2="60" y2="22" stroke="#e1262c" stroke-width="1.8" stroke-linecap="round" />
+        <circle cx="60" cy="60" r="3.5" fill="#fff0dc" />
+      </svg>
+      <span class="boot-brand">Luxe Store</span>
+      <span class="boot-caption">Preparing collection</span>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
