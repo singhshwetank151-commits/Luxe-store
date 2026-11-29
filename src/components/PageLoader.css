@@ -5,32 +5,76 @@
   background-color: var(--bg-page);
   color: var(--text-primary);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 32px;
   opacity: 1;
-  transition: opacity 280ms var(--ease-out), visibility 280ms var(--ease-out);
+  transform: translateY(0);
+  transition:
+    opacity 420ms var(--ease-out),
+    transform 420ms var(--ease-out),
+    visibility 420ms var(--ease-out);
 }
 
 .pl-root.is-exiting {
   opacity: 0;
+  transform: translateY(-6px);
   visibility: hidden;
   pointer-events: none;
 }
 
-.pl-card {
+/* Quiet architectural corner hairlines */
+.pl-corner {
+  position: fixed;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  border-color: rgba(255, 240, 220, 0.18);
+  border-style: solid;
+  border-width: 0;
+}
+
+.pl-corner-tl {
+  top: 24px;
+  left: 24px;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+
+.pl-corner-tr {
+  top: 24px;
+  right: 24px;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+
+.pl-corner-bl {
+  bottom: 24px;
+  left: 24px;
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+}
+
+.pl-corner-br {
+  bottom: 24px;
+  right: 24px;
+  border-bottom-width: 1px;
+  border-right-width: 1px;
+}
+
+.pl-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 14px;
-  max-width: 280px;
-  width: 100%;
+  gap: 28px;
+  animation: plStageIn 420ms var(--ease-out) both;
 }
 
-.pl-dial {
-  width: 84px;
-  height: 84px;
+.pl-calibre {
+  width: 156px;
+  height: 156px;
 }
 
 .pl-dial-svg {
@@ -39,74 +83,174 @@
   display: block;
 }
 
-.pl-ring-outer {
+.pl-bezel-outer {
   fill: var(--surface-deep);
-  stroke: rgba(255, 240, 220, 0.22);
-  stroke-width: 1.25;
+  stroke: rgba(255, 240, 220, 0.24);
+  stroke-width: 1.2;
 }
 
-.pl-ring-inner {
+.pl-bezel-inner {
   fill: none;
   stroke: rgba(255, 240, 220, 0.08);
-  stroke-width: 1;
+  stroke-width: 0.8;
 }
 
-.pl-tick-major {
+.pl-chapter-track {
+  fill: none;
+  stroke: rgba(255, 240, 220, 0.12);
+  stroke-width: 0.8;
+}
+
+.pl-tick-quarter {
   stroke: var(--text-primary);
   stroke-width: 1.8;
   stroke-linecap: round;
 }
 
-.pl-tick-minor {
-  stroke: rgba(255, 240, 220, 0.42);
-  stroke-width: 1.1;
+.pl-tick-hour {
+  stroke: rgba(255, 240, 220, 0.68);
+  stroke-width: 1.25;
   stroke-linecap: round;
+}
+
+.pl-tick-minute {
+  stroke: rgba(255, 240, 220, 0.22);
+  stroke-width: 0.75;
+  stroke-linecap: round;
+}
+
+.pl-numeral {
+  fill: rgba(255, 240, 220, 0.72);
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.pl-bridge-ring {
+  fill: none;
+  stroke: rgba(255, 240, 220, 0.14);
+  stroke-width: 1;
+}
+
+.pl-bridge-arm {
+  stroke: rgba(255, 240, 220, 0.1);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.pl-bridge-inner {
+  fill: rgba(118, 12, 21, 0.65);
+  stroke: rgba(255, 240, 220, 0.16);
+  stroke-width: 0.9;
+}
+
+.pl-balance-wheel {
+  transform-origin: 100px 100px;
+  animation: plEscapement 3.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
+}
+
+.pl-wheel-rim {
+  fill: none;
+  stroke: rgba(255, 240, 220, 0.26);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+}
+
+.pl-wheel-spoke {
+  stroke: rgba(255, 240, 220, 0.16);
+  stroke-width: 0.9;
 }
 
 .pl-hand-group {
-  transform-origin: 60px 60px;
-  animation: plSweep 2.4s linear infinite;
+  transform-origin: 100px 100px;
+  animation: plSweep 6s linear infinite;
 }
 
-.pl-hand {
-  stroke: var(--accent);
-  stroke-width: 1.8;
+.pl-hand-needle {
+  stroke: var(--text-primary);
+  stroke-width: 1.5;
   stroke-linecap: round;
 }
 
-.pl-pin {
-  fill: var(--text-primary);
+.pl-hand-counterweight {
+  fill: var(--surface-deep);
+  stroke: var(--text-primary);
+  stroke-width: 1.25;
+}
+
+.pl-jewel-bezel {
+  fill: var(--surface-deep);
+  stroke: rgba(255, 240, 220, 0.48);
+  stroke-width: 1;
+}
+
+.pl-jewel-ruby {
+  fill: var(--accent);
+}
+
+.pl-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
 }
 
 .pl-brand {
   font-family: var(--font-serif);
-  font-size: 24px;
+  font-size: clamp(26px, 4vw, 34px);
   font-weight: 400;
-  letter-spacing: 0.02em;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
+}
+
+.pl-ornament {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pl-rule {
+  width: 40px;
+  height: 1px;
+  background-color: rgba(255, 240, 220, 0.22);
+}
+
+.pl-ruby-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: var(--accent);
 }
 
 .pl-label {
   font-family: var(--font-sans);
   font-size: 13px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.pl-foot {
+  position: fixed;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
-.pl-track {
-  width: 148px;
-  height: 2px;
-  border-radius: 999px;
-  background-color: rgba(255, 240, 220, 0.12);
-  overflow: hidden;
-  margin-top: 4px;
-}
-
-.pl-bar {
-  width: 44%;
-  height: 100%;
-  border-radius: 999px;
-  background-color: var(--text-primary);
-  animation: plSlide 1.35s var(--ease-out) infinite;
+@keyframes plStageIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes plSweep {
@@ -118,23 +262,46 @@
   }
 }
 
-@keyframes plSlide {
-  0% {
-    transform: translateX(-110%);
+@keyframes plEscapement {
+  from {
+    transform: rotate(-28deg);
   }
-  100% {
-    transform: translateX(260%);
+  to {
+    transform: rotate(28deg);
+  }
+}
+
+@media (max-width: 767px) {
+  .pl-corner-tl {
+    top: calc(16px + env(safe-area-inset-top));
+    left: 16px;
+  }
+
+  .pl-corner-tr {
+    top: calc(16px + env(safe-area-inset-top));
+    right: 16px;
+  }
+
+  .pl-corner-bl {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    left: 16px;
+  }
+
+  .pl-corner-br {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    right: 16px;
+  }
+
+  .pl-calibre {
+    width: 136px;
+    height: 136px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pl-stage,
   .pl-hand-group,
-  .pl-bar {
+  .pl-balance-wheel {
     animation: none;
-  }
-
-  .pl-bar {
-    width: 60%;
-    transform: translateX(30%);
   }
 }

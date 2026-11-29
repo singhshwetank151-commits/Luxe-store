@@ -39,8 +39,8 @@ function AppRoutes() {
       setBootStage('done');
       return undefined;
     }
-    const exitTimer = window.setTimeout(() => setBootStage('exiting'), 380);
-    const doneTimer = window.setTimeout(() => setBootStage('done'), 680);
+    const exitTimer = window.setTimeout(() => setBootStage('exiting'), 900);
+    const doneTimer = window.setTimeout(() => setBootStage('done'), 1340);
     return () => {
       window.clearTimeout(exitTimer);
       window.clearTimeout(doneTimer);
@@ -62,7 +62,7 @@ function AppRoutes() {
     <>
       {bootStage !== 'done' && (
         <PageLoader
-          label="Preparing collection"
+          label="Mechanical skeleton atelier"
           exiting={bootStage === 'exiting'}
         />
       )}

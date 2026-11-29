@@ -29,33 +29,66 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 14px;
+        gap: 28px;
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      #boot-loader .boot-copy {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
       }
       #boot-loader .boot-brand {
         font-family: 'Cinzel Decorative', Georgia, serif;
-        font-size: 24px;
-        letter-spacing: 0.02em;
+        font-size: clamp(26px, 4vw, 34px);
+        line-height: 1.1;
+      }
+      #boot-loader .boot-ornament {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      #boot-loader .boot-rule {
+        width: 40px;
+        height: 1px;
+        background-color: rgba(255, 240, 220, 0.22);
+      }
+      #boot-loader .boot-ruby {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background-color: #e1262c;
       }
       #boot-loader .boot-caption {
         font-size: 13px;
-        color: rgba(255, 240, 220, 0.56);
+        color: rgba(255, 240, 220, 0.78);
       }
     </style>
   </head>
   <body>
     <div id="boot-loader" role="status" aria-label="Loading Luxe Store">
-      <svg width="72" height="72" viewBox="0 0 120 120" aria-hidden="true">
-        <circle cx="60" cy="60" r="54" fill="#5e0911" stroke="rgba(255,240,220,0.22)" stroke-width="1.25" />
-        <line x1="60" y1="10" x2="60" y2="18" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
-        <line x1="110" y1="60" x2="102" y2="60" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
-        <line x1="60" y1="110" x2="60" y2="102" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
-        <line x1="10" y1="60" x2="18" y2="60" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
-        <line x1="60" y1="66" x2="60" y2="22" stroke="#e1262c" stroke-width="1.8" stroke-linecap="round" />
-        <circle cx="60" cy="60" r="3.5" fill="#fff0dc" />
+      <svg width="156" height="156" viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="94" fill="#5e0911" stroke="rgba(255,240,220,0.24)" stroke-width="1.2" />
+        <circle cx="100" cy="100" r="74" fill="none" stroke="rgba(255,240,220,0.12)" stroke-width="0.8" />
+        <circle cx="100" cy="100" r="50" fill="none" stroke="rgba(255,240,220,0.14)" stroke-width="1" />
+        <circle cx="100" cy="100" r="36" fill="none" stroke="rgba(255,240,220,0.24)" stroke-width="1.2" stroke-dasharray="4 3" />
+        <line x1="100" y1="12" x2="100" y2="22" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="188" y1="100" x2="178" y2="100" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="100" y1="188" x2="100" y2="178" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="12" y1="100" x2="22" y2="100" stroke="#fff0dc" stroke-width="1.8" stroke-linecap="round" />
+        <line x1="100" y1="120" x2="100" y2="28" stroke="#fff0dc" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="100" cy="100" r="6" fill="#5e0911" stroke="rgba(255,240,220,0.48)" stroke-width="1" />
+        <circle cx="100" cy="100" r="3.2" fill="#e1262c" />
       </svg>
-      <span class="boot-brand">Luxe Store</span>
-      <span class="boot-caption">Preparing collection</span>
+      <div class="boot-copy">
+        <span class="boot-brand">Luxe Store</span>
+        <div class="boot-ornament" aria-hidden="true">
+          <span class="boot-rule"></span>
+          <span class="boot-ruby"></span>
+          <span class="boot-rule"></span>
+        </div>
+        <span class="boot-caption">Mechanical skeleton atelier</span>
+      </div>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
