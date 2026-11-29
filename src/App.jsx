@@ -6,7 +6,7 @@ import { RouterProvider } from './context/RouterContext';
 import { useRouter } from './context/storeHooks';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
-import { PageLoader } from './components/PageLoader';
+import { PageLoader, TopProgressBar } from './components/PageLoader';
 import { PageSkeleton } from './components/PageSkeleton';
 
 const RunwayLookbook = lazy(() =>
@@ -39,8 +39,8 @@ function AppRoutes() {
       setBootStage('done');
       return undefined;
     }
-    const exitTimer = window.setTimeout(() => setBootStage('exiting'), 900);
-    const doneTimer = window.setTimeout(() => setBootStage('done'), 1340);
+    const exitTimer = window.setTimeout(() => setBootStage('exiting'), 620);
+    const doneTimer = window.setTimeout(() => setBootStage('done'), 900);
     return () => {
       window.clearTimeout(exitTimer);
       window.clearTimeout(doneTimer);
@@ -58,11 +58,14 @@ function AppRoutes() {
     };
   }, []);
 
+  const routeKey = `${route.view}:${route.productId || ''}`;
+
   return (
     <>
+      <TopProgressBar routeKey={routeKey} />
       {bootStage !== 'done' && (
         <PageLoader
-          label="Mechanical skeleton atelier"
+          label="Loading Luxe Store"
           exiting={bootStage === 'exiting'}
         />
       )}
