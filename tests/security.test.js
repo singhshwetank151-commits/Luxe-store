@@ -41,6 +41,7 @@ import {
   mapSupabaseProduct,
   mergeCatalogProducts,
   normalizeCatalogCopy,
+  setLiveCatalogProducts,
 } from '../src/data/catalog.js';
 import {
   aggregateProductViews,
@@ -48,7 +49,20 @@ import {
   formatDurationCompact,
 } from '../src/lib/trackingSummary.js';
 
-const sampleProduct = PRODUCTS[0];
+const [sampleProduct] = setLiveCatalogProducts([
+  {
+    id: 'chronograph-silver-skeleton',
+    name: 'Sovereign Silver Skeleton',
+    slug: 'sovereign-silver-skeleton-chronograph',
+    sku: 'silver-41',
+    brand: 'Luxe Store',
+    selling_price: 14800,
+    main_image_url: 'https://example.supabase.co/watch-silver.png',
+    status: 'active',
+    categories: { name: 'Mechanical Skeleton' },
+    inventory: [{ available_quantity: 5, stock_status: 'in_stock' }],
+  },
+]);
 const sampleVariant = sampleProduct.variants[0];
 
 test('Access control & routing: blocks open redirects and dangerous schemes', () => {
@@ -260,10 +274,8 @@ test('Currency formatting: formats prices in INR and keeps all catalog prices in
   assert.equal(formatInr(125000), '₹1,25,000');
   assert.equal(formatInr(14800.5), '₹14,800.50');
   assert.equal(formatInr(NaN), '₹0');
-  assert.equal(
-    PRODUCTS.every((product) => product.formattedPrice.startsWith('₹') && !product.formattedPrice.includes('$')),
-    true
-  );
+  assert.equal(sampleProduct.formattedPrice.startsWith('₹') && !sampleProduct.formattedPrice.includes('$'), true);
+  assert.equal(PRODUCTS.length, 0);
 });
 
 test('UPI payment proof validation: enforces UTR format, optional VPA, and safe image MIME/size limits', () => {
@@ -444,6 +456,8 @@ test('Live Supabase catalog mapping: maps INR prices and merges cleanly with fal
   assert.equal(mapped.source, 'supabase');
   assert.equal(mapped.variants[0].available, true);
 
+  assert.equal(mergeCatalogProducts([]).length, 0);
+
   const merged = mergeCatalogProducts([
     {
       id: 'db-watch-1',
@@ -455,7 +469,7 @@ test('Live Supabase catalog mapping: maps INR prices and merges cleanly with fal
     },
   ]);
   assert.equal(merged[0].id, 'db-watch-1');
-  assert.equal(merged.length, PRODUCTS.length + 1);
+  assert.equal(merged.length, 1);
 });
 
 test('Randomized admin URL: blocks predictable /admin slugs and requires opaque path match', () => {
@@ -652,14 +666,9 @@ test('Visitor & product tracking aggregation: counts visits per person/product, 
   assert.ok(csv.includes('Aurelia 18K Gold Skeleton,2,105,Yes,No'));
 });
 
-test('Catalog hygiene & copy integrity: purges replica/low-tier/non-watch items, fixes Masserati & gold PVD, unifies 2-year warranty, prevents mid-word pill truncation', () => {
-  // No static product claims solid 18K gold or 5-year warranty
-  for (const p of PRODUCTS) {
-    const joined = `${p.title} ${p.subtitle} ${p.description} ${p.specs.join(' ')}`;
-    assert.equal(/18K\s+Solid\s+Yellow\s+Gold|solid\s+18K\s+yellow\s+gold/i.test(joined), false);
-    assert.equal(/5[\s-]*year/i.test(joined), false);
-    assert.equal(/2-Year Mechanical Warranty/i.test(joined), true);
-  }
+test('Catalog hygiene & copy integrity: clears demo items by default, fixes Masserati & gold PVD, unifies 2-year warranty, prevents mid-word pill truncation', () => {
+  // Storefront starts clean with zero hardcoded demo products
+  assert.equal(PRODUCTS.length, 0);
 
   // Copy normalization fixes Masserati, solid gold, and warranty inconsistencies
   assert.equal(normalizeCatalogCopy('Masserati Edition'), 'Maserati Edition');
@@ -734,8 +743,8 @@ test('SEO sitemap.xml: exists, is valid XML, and includes core storefront routes
   const xml = fs.readFileSync(new URL('../public/sitemap.xml', import.meta.url), 'utf8');
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(xml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
+  assert.ok(xml.includes('/</loc>'));
   assert.ok(xml.includes('/collection</loc>'));
-  assert.ok(xml.includes('/product/sovereign-silver-skeleton-chronograph</loc>'));
   assert.ok(xml.trim().endsWith('</urlset>'));
 });
 

@@ -85,7 +85,6 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     totalLooks > 0 ? ((initialIndex % totalLooks) + totalLooks) % totalLooks : 0
   );
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
-  const [addedProductMap, setAddedProductMap] = useState({});
   const [stageAdded, setStageAdded] = useState(false);
   const [cartError, setCartError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -252,13 +251,11 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     }
 
     setCartError(null);
-    setAddedProductMap((prev) => ({ ...prev, [product.id]: true }));
 
     const prevTimer = timersRef.current.get(product.id);
     if (prevTimer) window.clearTimeout(prevTimer);
 
     const nextTimer = window.setTimeout(() => {
-      setAddedProductMap((prev) => ({ ...prev, [product.id]: false }));
       timersRef.current.delete(product.id);
     }, 1500);
     timersRef.current.set(product.id, nextTimer);
@@ -316,7 +313,28 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   };
 
   if (!activeLook) {
-    return catalogLoading ? <CollectionSkeleton /> : null;
+    if (catalogLoading) {
+      return <CollectionSkeleton />;
+    }
+    return (
+      <section className="rlb-root rlb-empty-shell" aria-label="Luxe Store Collection">
+        <div className="rlb-empty-state">
+          <span className="rlb-empty-eyebrow">Collection</span>
+          <h1 className="rlb-empty-title">New collection coming soon</h1>
+          <p className="rlb-empty-copy">
+            Our curated collection is being refreshed with upcoming releases. Check back soon or
+            reach out via Support if you are looking for a specific piece.
+          </p>
+          <button
+            type="button"
+            className="rlb-empty-cta"
+            onClick={() => navigate('/')}
+          >
+            Back to home
+          </button>
+        </div>
+      </section>
+    );
   }
 
   return (
