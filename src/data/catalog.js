@@ -2,62 +2,7 @@ import { withBase } from '../lib/basePath.js';
 import { formatInr } from '../lib/currency.js';
 
 export const STORE_WARRANTY_COPY = '2-year mechanical warranty';
-export const MIN_STOREFRONT_WATCH_PRICE_INR = 5000;
 export const FALLBACK_WATCH_IMAGE = withBase('/products/watch-silver-skeleton.png');
-
-const DISALLOWED_CATEGORY_PATTERNS = [
-  /perfume/i,
-  /fragrance/i,
-  /cologne/i,
-  /attar/i,
-  /eau\s+de/i,
-  /goggles?/i,
-  /sunglass/i,
-  /eyewear/i,
-  /shades/i,
-  /purses?/i,
-  /wallets?/i,
-  /handbags?/i,
-  /clutch/i,
-  /belts?/i,
-  /footwear/i,
-  /shoes?/i,
-  /sneakers?/i,
-];
-
-const DISALLOWED_LISTING_PATTERNS = [
-  /\bmasserati\b/i,
-  /\bmaserati\b/i,
-  /\brolex\b/i,
-  /\bpatek\b/i,
-  /\baudemars\b/i,
-  /\bhublot\b/i,
-  /\bomega\b/i,
-  /\btissot\b/i,
-  /\bfossil\b/i,
-  /\barmani\b/i,
-  /\bgucci\b/i,
-  /\brado\b/i,
-  /\bcartier\b/i,
-  /\btag\s*heuer\b/i,
-  /\bcasio\b/i,
-  /\bg-?shock\b/i,
-  /\bdiesel\b/i,
-  /\bmichael\s*kors\b/i,
-  /\btommy\b/i,
-  /\bversace\b/i,
-  /\bdior\b/i,
-  /\bchanel\b/i,
-  /\bcreed\b/i,
-  /\btom\s*ford\b/i,
-  /\blattafa\b/i,
-  /\bafnan\b/i,
-  /\barmaf\b/i,
-  /\bfirst\s*copy\b/i,
-  /\b1st\s*copy\b/i,
-  /\bmaster\s*copy\b/i,
-  /\breplica\b/i,
-];
 
 export function normalizeCatalogCopy(text) {
   return String(text || '')
@@ -101,26 +46,7 @@ export function isEligibleStorefrontProduct(row) {
   if (row.status && row.status !== 'active') return false;
 
   const price = Number(row.selling_price ?? row.price ?? 0);
-  if (!Number.isFinite(price) || price < MIN_STOREFRONT_WATCH_PRICE_INR) {
-    return false;
-  }
-
-  const categoryName = String(row.categories?.name || row.category || '').trim();
-  const haystack = [
-    row.name,
-    row.title,
-    row.brand,
-    row.slug,
-    categoryName,
-    row.short_description,
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  if (DISALLOWED_CATEGORY_PATTERNS.some((re) => re.test(categoryName) || re.test(haystack))) {
-    return false;
-  }
-  if (DISALLOWED_LISTING_PATTERNS.some((re) => re.test(haystack))) {
+  if (!Number.isFinite(price) || price <= 0) {
     return false;
   }
 

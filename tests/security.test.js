@@ -674,34 +674,20 @@ test('Catalog hygiene & copy integrity: purges replica/low-tier/non-watch items,
   assert.equal(pill.endsWith(' '), false);
   assert.equal(pill, 'Precision automatic chronograph');
 
-  // Purges ₹1,249–₹2,249 replica listings, perfumes, Men's Purses, Goggles, and missing-image rows
+  // Requires valid active rows with positive price and an image
   const badRows = [
     {
       id: 'b1',
-      name: 'Masserati Competizione Watch',
-      selling_price: 1899,
+      name: 'Inactive Watch',
+      status: 'inactive',
+      selling_price: 18500,
       main_image_url: 'https://example.supabase.co/x.png',
     },
     {
       id: 'b2',
-      name: 'Luxury Oud Perfume 100ml',
-      selling_price: 6500,
-      categories: { name: 'Perfumes' },
+      name: 'Zero Price Item',
+      selling_price: 0,
       main_image_url: 'https://example.supabase.co/p.png',
-    },
-    {
-      id: 'b3',
-      name: 'Leather Bifold',
-      selling_price: 7500,
-      categories: { name: "Men's Purses" },
-      main_image_url: 'https://example.supabase.co/w.png',
-    },
-    {
-      id: 'b4',
-      name: 'Aviator Shades',
-      selling_price: 6200,
-      categories: { name: 'Goggles' },
-      main_image_url: 'https://example.supabase.co/g.png',
     },
     {
       id: 'b5',
@@ -715,7 +701,7 @@ test('Catalog hygiene & copy integrity: purges replica/low-tier/non-watch items,
     assert.equal(
       isEligibleStorefrontProduct(row),
       false,
-      `Expected ineligible item ${row.name} to be purged`
+      `Expected ineligible item ${row.name} to be filtered out`
     );
   }
 
@@ -726,6 +712,19 @@ test('Catalog hygiene & copy integrity: purges replica/low-tier/non-watch items,
       selling_price: 22500,
       categories: { name: 'Mechanical Skeleton' },
       main_image_url: 'https://example.supabase.co/atelier.png',
+    }),
+    true
+  );
+
+  // Active Supabase products below ₹5,000 and across admin-defined brands/categories remain visible
+  assert.equal(
+    isEligibleStorefrontProduct({
+      id: 'ok-2',
+      name: 'Drive de Cartier collection',
+      brand: 'Cartier',
+      selling_price: 1849,
+      categories: { name: "Men's Watches" },
+      main_image_url: 'https://example.supabase.co/cartier.webp',
     }),
     true
   );
