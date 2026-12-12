@@ -1,0 +1,12 @@
+# Supabase CLI function configuration
+# External webhook & cron callers authenticate with constant-time secret headers
+# while authenticated user actions verify JWTs explicitly inside each handler.
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.gateway-free-upi]
+verify_jwt = false
+
+[functions.instagram-ai-sync]
+verify_jwt = false
