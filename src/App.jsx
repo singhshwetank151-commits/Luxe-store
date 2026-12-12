@@ -8,6 +8,7 @@ import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { PageLoader, TopProgressBar } from './components/PageLoader';
 import { PageSkeleton } from './components/PageSkeleton';
+import { SupportButton } from './components/SupportButton';
 
 const RunwayLookbook = lazy(() =>
   import('./components/RunwayLookbook').then((m) => ({ default: m.RunwayLookbook }))
@@ -90,6 +91,7 @@ function AppRoutes() {
         )}
         {route.view === 'home' && <Hero />}
       </Suspense>
+      {route.view !== 'admin' && <SupportButton />}
     </>
   );
 }
