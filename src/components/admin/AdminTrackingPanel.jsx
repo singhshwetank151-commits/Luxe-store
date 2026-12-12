@@ -7,6 +7,8 @@ import {
   Download,
   Eye,
   Flame,
+  Mail,
+  MessageCircle,
   Monitor,
   Search,
   ShoppingBag,
@@ -49,6 +51,40 @@ function formatTimeAgo(iso) {
   return new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+function normalizeWhatsAppDigits(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D+/g, '');
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length >= 11 && digits.length <= 15) return digits;
+  return '';
+}
+
+function buildFollowUpMessage(name, productTitle, addedToCart) {
+  const firstName = String(name || '').trim().split(/\s+/)[0];
+  const greeting = firstName && !firstName.startsWith('Guest') ? `Hi ${firstName}` : 'Hi there';
+  const watchName = productTitle || 'our collection';
+  if (addedToCart) {
+    return `${greeting}, we noticed you added the ${watchName} to your bag at Luxe Store. Would you like any extra photos, details, or help completing your order?`;
+  }
+  return `${greeting}, thanks for checking out the ${watchName} at Luxe Store! Let us know if you'd like more photos, pricing details, or styling advice.`;
+}
+
+function buildWhatsAppUrl(phone, name, productTitle, addedToCart) {
+  const digits = normalizeWhatsAppDigits(phone);
+  if (!digits) return '';
+  const text = buildFollowUpMessage(name, productTitle, addedToCart);
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
+function buildMailtoUrl(email, name, productTitle, addedToCart) {
+  const cleanEmail = String(email || '').trim();
+  if (!cleanEmail || !cleanEmail.includes('@')) return '';
+  const subject = addedToCart
+    ? `Still interested in the ${productTitle || 'timepiece'}? — Luxe Store`
+    : `About the ${productTitle || 'timepiece'} you viewed — Luxe Store`;
+  const body = buildFollowUpMessage(name, productTitle, addedToCart);
+  return `mailto:${cleanEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 function DeviceIcon({ device }) {
   if (device === 'mobile') return <Smartphone size={13} strokeWidth={1.5} />;
   if (device === 'tablet') return <Tablet size={13} strokeWidth={1.5} />;
@@ -65,6 +101,7 @@ export function AdminTrackingPanel({
   const [range, setRange] = useState('30d');
   const [search, setSearch] = useState('');
   const [onlyHotLeads, setOnlyHotLeads] = useState(false);
+  const [onlyAddedToBag, setOnlyAddedToBag] = useState(false);
   const [onlySignedIn, setOnlySignedIn] = useState(false);
   const [expandedProductId, setExpandedProductId] = useState(null);
   const [copiedContact, setCopiedContact] = useState('');
@@ -93,13 +130,14 @@ export function AdminTrackingPanel({
     const q = search.trim().toLowerCase();
     return people.filter((p) => {
       if (onlyHotLeads && !p.isHotLead) return false;
+      if (onlyAddedToBag && p.addToCartCount <= 0) return false;
       if (onlySignedIn && !p.isIdentified) return false;
       if (!q) return true;
       const productText = p.products.map((item) => item.title).join(' ');
       const hay = `${p.name} ${p.email} ${p.phone} ${p.visitorId} ${productText}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [people, search, onlyHotLeads, onlySignedIn]);
+  }, [people, search, onlyHotLeads, onlyAddedToBag, onlySignedIn]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -255,14 +293,24 @@ export function AdminTrackingPanel({
         </div>
 
         {subView === 'people' && (
-          <button
-            type="button"
-            className={`adm-filter-pill adm-pill-with-icon ${onlyHotLeads ? 'is-active' : ''}`}
-            onClick={() => setOnlyHotLeads((prev) => !prev)}
-          >
-            <Flame size={14} strokeWidth={1.5} />
-            <span>Hot leads only</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className={`adm-filter-pill adm-pill-with-icon ${onlyHotLeads ? 'is-active' : ''}`}
+              onClick={() => setOnlyHotLeads((prev) => !prev)}
+            >
+              <Flame size={14} strokeWidth={1.5} />
+              <span>Hot leads only</span>
+            </button>
+            <button
+              type="button"
+              className={`adm-filter-pill adm-pill-with-icon ${onlyAddedToBag ? 'is-active' : ''}`}
+              onClick={() => setOnlyAddedToBag((prev) => !prev)}
+            >
+              <ShoppingBag size={14} strokeWidth={1.5} />
+              <span>Added to bag</span>
+            </button>
+          </>
         )}
 
         {subView !== 'products' && (
@@ -282,6 +330,20 @@ export function AdminTrackingPanel({
         <div className="adm-stack">
           {filteredPeople.map((person) => {
             const contactLine = [person.email, person.phone].filter(Boolean).join(' · ');
+            const focusProduct =
+              person.products.find((item) => item.addedToCart) || person.products[0];
+            const waUrl = buildWhatsAppUrl(
+              person.phone,
+              person.name,
+              focusProduct?.title,
+              Boolean(focusProduct?.addedToCart)
+            );
+            const mailUrl = buildMailtoUrl(
+              person.email,
+              person.name,
+              focusProduct?.title,
+              Boolean(focusProduct?.addedToCart)
+            );
             return (
               <article key={person.key} className="adm-list-card">
                 <div className="adm-list-card-top">
@@ -322,23 +384,42 @@ export function AdminTrackingPanel({
                   </div>
 
                   {contactLine && (
-                    <button
-                      type="button"
-                      className="adm-secondary-btn"
-                      onClick={() => handleCopyContact(person.key, contactLine)}
-                    >
-                      {copiedContact === person.key ? (
-                        <>
-                          <Check size={14} strokeWidth={1.5} />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={14} strokeWidth={1.5} />
-                          <span>Copy contact</span>
-                        </>
+                    <div className="adm-contact-actions">
+                      {waUrl && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="adm-outreach-btn adm-outreach-wa"
+                        >
+                          <MessageCircle size={14} strokeWidth={1.6} />
+                          <span>WhatsApp</span>
+                        </a>
                       )}
-                    </button>
+                      {mailUrl && (
+                        <a href={mailUrl} className="adm-outreach-btn">
+                          <Mail size={14} strokeWidth={1.5} />
+                          <span>Email</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="adm-secondary-btn"
+                        onClick={() => handleCopyContact(person.key, contactLine)}
+                      >
+                        {copiedContact === person.key ? (
+                          <>
+                            <Check size={14} strokeWidth={1.5} />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} strokeWidth={1.5} />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -437,35 +518,56 @@ export function AdminTrackingPanel({
 
                 {isExpanded && (
                   <div className="adm-viewed-table">
-                    {prod.viewers.map((v) => (
-                      <div key={v.key} className="adm-viewed-row">
-                        <div className="adm-viewed-name">
-                          <strong>{v.name}</strong>
-                          <small>
-                            {v.email || 'Guest visitor'}
-                            {v.phone ? ` · ${v.phone}` : ''} · Last seen{' '}
-                            {formatTimeAgo(v.lastViewedAt)}
-                          </small>
-                        </div>
-                        <div className="adm-viewed-metrics">
-                          <span className="adm-visit-badge">
-                            <Eye size={12} strokeWidth={1.5} />
-                            {v.visitCount} {v.visitCount === 1 ? 'visit' : 'visits'}
-                          </span>
-                          {v.totalDurationSeconds > 0 && (
-                            <span className="adm-pill">
-                              {formatDurationCompact(v.totalDurationSeconds)}
+                    {prod.viewers.map((v) => {
+                      const vWaUrl = buildWhatsAppUrl(v.phone, v.name, prod.title, v.addedToCart);
+                      const vMailUrl = buildMailtoUrl(v.email, v.name, prod.title, v.addedToCart);
+                      return (
+                        <div key={v.key} className="adm-viewed-row">
+                          <div className="adm-viewed-name">
+                            <strong>{v.name}</strong>
+                            <small>
+                              {v.email || 'Guest visitor'}
+                              {v.phone ? ` · ${v.phone}` : ''} · Last seen{' '}
+                              {formatTimeAgo(v.lastViewedAt)}
+                            </small>
+                          </div>
+                          <div className="adm-viewed-metrics">
+                            <span className="adm-visit-badge">
+                              <Eye size={12} strokeWidth={1.5} />
+                              {v.visitCount} {v.visitCount === 1 ? 'visit' : 'visits'}
                             </span>
-                          )}
-                          {v.addedToCart && (
-                            <span className="adm-pill adm-pill-pending">Added to bag</span>
-                          )}
-                          {v.startedCheckout && (
-                            <span className="adm-pill adm-pill-confirmed">Checkout</span>
-                          )}
+                            {v.totalDurationSeconds > 0 && (
+                              <span className="adm-pill">
+                                {formatDurationCompact(v.totalDurationSeconds)}
+                              </span>
+                            )}
+                            {v.addedToCart && (
+                              <span className="adm-pill adm-pill-pending">Added to bag</span>
+                            )}
+                            {v.startedCheckout && (
+                              <span className="adm-pill adm-pill-confirmed">Checkout</span>
+                            )}
+                            {vWaUrl && (
+                              <a
+                                href={vWaUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="adm-outreach-btn adm-outreach-wa"
+                              >
+                                <MessageCircle size={12} strokeWidth={1.6} />
+                                <span>WhatsApp</span>
+                              </a>
+                            )}
+                            {vMailUrl && (
+                              <a href={vMailUrl} className="adm-outreach-btn">
+                                <Mail size={12} strokeWidth={1.5} />
+                                <span>Email</span>
+                              </a>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </article>
