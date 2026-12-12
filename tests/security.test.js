@@ -497,7 +497,7 @@ test('Admin login brute-force protection: applies progressive cooldowns after 3,
   assert.equal(evaluateAdminLoginLockout(state, t0 + 90_000 + 301_000).locked, false);
 });
 
-test('Multi-photo product gallery: validates up to 8 safe URLs and orders primary photo first', () => {
+test('Multi-photo product gallery: validates up to 20 safe URLs and orders primary photo first', () => {
   const valid = validateProductInput({
     name: 'Chronograph Multi-View',
     sku: 'LS-MV-01',
@@ -513,13 +513,13 @@ test('Multi-photo product gallery: validates up to 8 safe URLs and orders primar
   assert.equal(valid.data.imageUrls.length, 2);
   assert.equal(valid.data.mainImageUrl, 'https://example.supabase.co/watch-front.png');
 
-  // Exceeding 8 photos rejected
+  // Exceeding 20 photos rejected
   const tooMany = validateProductInput({
     name: 'Too Many Photos',
     sku: 'LS-MV-02',
     sellingPrice: 19500,
     stockQuantity: 3,
-    imageUrls: Array.from({ length: 9 }, (_, i) => `https://example.supabase.co/p-${i}.png`),
+    imageUrls: Array.from({ length: 21 }, (_, i) => `https://example.supabase.co/p-${i}.png`),
   });
   assert.equal(tooMany.ok, false);
 

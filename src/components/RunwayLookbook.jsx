@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Check, ShoppingBag, ArrowUpRight } from 'lucide-react';
+import {
+  Plus,
+  Check,
+  ShoppingBag,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Images,
+} from 'lucide-react';
 import { RUNWAY_LOOKS } from '../data/runwayLooks';
 import { FALLBACK_WATCH_IMAGE, getProductById } from '../data/catalog';
 import { trackProductEvent } from '../lib/analytics';
@@ -16,53 +24,23 @@ function handleWatchImageError(e) {
   img.src = FALLBACK_WATCH_IMAGE;
 }
 
-function getDepthStyle(rawOffset, total, hasScrolled) {
-  let offset = ((rawOffset % total) + total) % total;
-  if (offset > total / 2) {
-    offset -= total;
-  }
-
-  // After scrolling: hide all behind watches cleanly, center active watch in showcase slot
-  if (hasScrolled) {
-    if (offset === 0) {
-      return {
-        transform: 'translate3d(-50%, 0px, 0) scale(1)',
-        opacity: 1,
-        filter: 'none',
-        zIndex: 40,
-      };
+function getProductImages(product, fallbackImage) {
+  const list = [];
+  const seen = new Set();
+  if (Array.isArray(product?.images)) {
+    for (const url of product.images) {
+      const clean = String(url || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
     }
-    return {
-      transform: 'translate3d(-50%, -20px, 0) scale(0.84)',
-      opacity: 0,
-      filter: 'blur(6px)',
-      zIndex: 1,
-    };
   }
-
-  if (offset < -0.45) {
-    return {
-      transform: `translate3d(calc(-50% - 210px), 24px, 0) scale(1.12)`,
-      opacity: 0,
-      filter: 'blur(4px)',
-      zIndex: 45,
-    };
+  const single = String(product?.image || fallbackImage || '').trim();
+  if (single && !seen.has(single)) {
+    list.unshift(single);
   }
-
-  const depth = Math.max(0, offset);
-  const scale = Math.max(0.26, Math.pow(0.72, depth));
-  const translateX = depth * 155 - Math.pow(depth, 1.32) * 10;
-  const translateY = -depth * 52;
-  const blurPx = depth < 0.25 ? 0 : Math.min(8.5, Math.pow(depth, 1.4) * 1.35);
-  const opacity = Math.max(0.14, 1 - depth * 0.19);
-  const zIndex = Math.max(1, Math.round(40 - depth * 7));
-
-  return {
-    transform: `translate3d(calc(-50% + ${translateX.toFixed(1)}px), ${translateY.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`,
-    opacity: Number(opacity.toFixed(3)),
-    filter: blurPx > 0 ? `blur(${blurPx.toFixed(1)}px)` : 'none',
-    zIndex,
-  };
+  return list.length > 0 ? list : [FALLBACK_WATCH_IMAGE];
 }
 
 export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
@@ -89,7 +67,9 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         modelAlt: p.title,
         productIds: [p.id],
       }));
-    const liveSlugs = new Set(catalogProducts.filter((p) => p.source === 'supabase').map((p) => p.slug));
+    const liveSlugs = new Set(
+      catalogProducts.filter((p) => p.source === 'supabase').map((p) => p.slug)
+    );
     const curatedRemaining = RUNWAY_LOOKS.filter((look) => {
       const prod = productLookup.get(look.productIds[0]) || getProductById(look.productIds[0]);
       return prod && !liveSlugs.has(prod.slug);
@@ -102,7 +82,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   const [activeIndex, setActiveIndex] = useState(() =>
     totalLooks > 0 ? ((initialIndex % totalLooks) + totalLooks) % totalLooks : 0
   );
-  const [hasScrolled, setHasScrolled] = useState(false);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [addedProductMap, setAddedProductMap] = useState({});
   const [stageAdded, setStageAdded] = useState(false);
   const [cartError, setCartError] = useState(null);
@@ -127,7 +107,6 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     [catalogProducts, selectedCategory]
   );
 
-  // Build full scrollable menu list (1 product per look, 3 visible at once in rail)
   const railEntries = useMemo(
     () =>
       looks
@@ -135,51 +114,52 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
           const product =
             productLookup.get(look.productIds[0]) || getProductById(look.productIds[0]);
           if (!product) return null;
-          return { look, lookIdx, product };
+          return {
+            look,
+            lookIdx,
+            product,
+            photoCount: getProductImages(product, look.modelImage).length,
+          };
         })
         .filter(Boolean),
     [looks, productLookup]
   );
 
-  // Sync active look cleanly from right-side scroll menu position
+  // Sync active look from right-side scroll menu position
   const handleRailScroll = useCallback(() => {
     const el = railRef.current;
     if (!el || totalLooks <= 1) return;
 
-    const isHorizontal = el.scrollWidth > el.clientWidth + 4 && el.scrollHeight <= el.clientHeight + 4;
-    const maxScroll = isHorizontal ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
+    const maxScroll = el.scrollHeight - el.clientHeight;
     if (maxScroll <= 0) return;
 
-    const currentScroll = isHorizontal ? el.scrollLeft : el.scrollTop;
-    if (currentScroll > 4) {
-      setHasScrolled(true);
-    }
-
-    const ratio = Math.max(0, Math.min(1, currentScroll / maxScroll));
+    const ratio = Math.max(0, Math.min(1, el.scrollTop / maxScroll));
     const nextIdx = Math.round(ratio * (totalLooks - 1));
-    setActiveIndex((prev) => (prev !== nextIdx ? nextIdx : prev));
+    setActiveIndex((prev) => {
+      if (prev !== nextIdx) {
+        setActivePhotoIndex(0);
+        return nextIdx;
+      }
+      return prev;
+    });
   }, [totalLooks]);
 
-  // Smoothly scroll the right-side menu to a target look index
-  const scrollRailToLook = useCallback(
+  const selectLook = useCallback(
     (targetIdx) => {
+      if (totalLooks <= 0) return;
       const wrapped = ((targetIdx % totalLooks) + totalLooks) % totalLooks;
-      const isWrapJump = Math.abs(wrapped - activeIndex) > 1;
-      setHasScrolled(true);
       setActiveIndex(wrapped);
+      setActivePhotoIndex(0);
 
       const el = railRef.current;
       if (!el || totalLooks <= 1) return;
-
-      const isHorizontal = el.scrollWidth > el.clientWidth + 4 && el.scrollHeight <= el.clientHeight + 4;
-      const maxScroll = isHorizontal ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
+      const maxScroll = el.scrollHeight - el.clientHeight;
       if (maxScroll <= 0) return;
 
       const targetOffset = (wrapped / (totalLooks - 1)) * maxScroll;
       el.scrollTo({
-        top: isHorizontal ? 0 : targetOffset,
-        left: isHorizontal ? targetOffset : 0,
-        behavior: isWrapJump ? 'auto' : 'smooth',
+        top: targetOffset,
+        behavior: Math.abs(wrapped - activeIndex) > 1 ? 'auto' : 'smooth',
       });
     },
     [activeIndex, totalLooks]
@@ -194,24 +174,49 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     };
   }, []);
 
-  // Scoped keyboard navigation
-  const handleKeyDown = useCallback(
-    (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        scrollRailToLook(activeIndex + 1);
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        scrollRailToLook(activeIndex - 1);
-      }
-    },
-    [activeIndex, scrollRailToLook]
-  );
-
   const activeLook = looks[activeIndex] || looks[0];
   const featuredProduct = activeLook
     ? productLookup.get(activeLook.productIds[0]) || getProductById(activeLook.productIds[0])
     : null;
+
+  const activeImages = useMemo(
+    () => getProductImages(featuredProduct, activeLook?.modelImage),
+    [featuredProduct, activeLook?.modelImage]
+  );
+
+  const safePhotoIndex =
+    activeImages.length > 0 ? Math.min(activePhotoIndex, activeImages.length - 1) : 0;
+  const activeImageSrc = activeImages[safePhotoIndex] || FALLBACK_WATCH_IMAGE;
+
+  const handlePrevPhoto = useCallback(() => {
+    if (activeImages.length <= 1) return;
+    setActivePhotoIndex((prev) => (prev - 1 + activeImages.length) % activeImages.length);
+  }, [activeImages.length]);
+
+  const handleNextPhoto = useCallback(() => {
+    if (activeImages.length <= 1) return;
+    setActivePhotoIndex((prev) => (prev + 1) % activeImages.length);
+  }, [activeImages.length]);
+
+  // Scoped keyboard navigation: Up/Down switches watch, Left/Right switches photo
+  const handleKeyDown = useCallback(
+    (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        selectLook(activeIndex + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        selectLook(activeIndex - 1);
+      } else if (e.key === 'ArrowRight' && activeImages.length > 1) {
+        e.preventDefault();
+        handleNextPhoto();
+      } else if (e.key === 'ArrowLeft' && activeImages.length > 1) {
+        e.preventDefault();
+        handlePrevPhoto();
+      }
+    },
+    [activeIndex, activeImages.length, selectLook, handleNextPhoto, handlePrevPhoto]
+  );
 
   // Record a Collection showcase focus view when shopper lingers >= 2.5s on a watch
   useEffect(() => {
@@ -282,9 +287,9 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
 
   return (
     <section
-      className={`rlb-root ${hasScrolled ? 'has-scrolled' : ''}`}
+      className="rlb-root"
       tabIndex={0}
-      aria-label="The Runway Edit Lookbook"
+      aria-label="Luxe Store Collection"
       onKeyDown={handleKeyDown}
     >
       {/* Phone-only Square Luxury Grid (hidden on PC & tablet) */}
@@ -296,7 +301,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
               {mobileProducts.length} {mobileProducts.length === 1 ? 'timepiece' : 'timepieces'}
             </span>
           </div>
-          <h1 className="rlb-mgrid-heading">Mechanical skeletons</h1>
+          <h1 className="rlb-mgrid-heading">Curated timepieces</h1>
           <div className="rlb-mgrid-rule" aria-hidden="true" />
         </header>
 
@@ -318,6 +323,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         <div className="rlb-mgrid">
           {mobileProducts.map((product, index) => {
             const isAdded = Boolean(addedProductMap[product.id]);
+            const photoCount = getProductImages(product, product.image).length;
             return (
               <article
                 key={product.id}
@@ -329,6 +335,16 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                   <span className="rlb-mgrid-index" aria-hidden="true">
                     {String(index + 1).padStart(2, '0')}
                   </span>
+
+                  {photoCount > 1 && (
+                    <span
+                      className="rlb-mgrid-photos"
+                      aria-label={`${photoCount} photos`}
+                    >
+                      <Images size={11} strokeWidth={1.6} />
+                      <span>{photoCount}</span>
+                    </span>
+                  )}
 
                   <button
                     type="button"
@@ -371,81 +387,141 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         )}
       </div>
 
-      {/* Left/Center Runway Stage (PC & Tablet) */}
+      {/* Clean Editorial Desktop Showcase (NO blurred watches behind) */}
       <div className="rlb-stage-shell">
-        <div className="rlb-runway-line" aria-live="polite">
-          {looks.map((look, idx) => {
-            const rawOffset = idx - activeIndex;
-            const depthStyle = getDepthStyle(rawOffset, totalLooks, hasScrolled);
-            const isFront = idx === activeIndex;
+        <div className="rlb-showcase" aria-live="polite">
+          {/* Left: Crisp Single Watch Frame + Multi-Photo Gallery */}
+          <div className="rlb-gallery-col">
+            <div className="rlb-image-frame">
+              {activeImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="rlb-nav-arrow is-prev"
+                    aria-label="Previous photo"
+                    onClick={handlePrevPhoto}
+                  >
+                    <ChevronLeft size={18} strokeWidth={1.6} />
+                  </button>
+                  <button
+                    type="button"
+                    className="rlb-nav-arrow is-next"
+                    aria-label="Next photo"
+                    onClick={handleNextPhoto}
+                  >
+                    <ChevronRight size={18} strokeWidth={1.6} />
+                  </button>
+                  <span className="rlb-photo-counter" aria-live="polite">
+                    {safePhotoIndex + 1} / {activeImages.length}
+                  </span>
+                </>
+              )}
 
-            return (
-              <div
-                key={look.id}
-                className={`rlb-model-slot ${isFront ? 'is-active' : ''}`}
-                style={depthStyle}
-                aria-hidden={!isFront}
+              <button
+                type="button"
+                className="rlb-image-trigger"
+                aria-label={`Open ${featuredProduct?.title || activeLook.title} details`}
+                onClick={() => featuredProduct && navigate(`/product/${featuredProduct.id}`)}
               >
                 <img
-                  src={look.modelImage || FALLBACK_WATCH_IMAGE}
-                  alt={look.modelAlt}
-                  className="rlb-model-img"
+                  key={`${featuredProduct?.id || activeLook.id}-${activeImageSrc}`}
+                  src={activeImageSrc}
+                  alt={`${featuredProduct?.title || activeLook.title} — photo ${safePhotoIndex + 1}`}
+                  className="rlb-main-img"
                   draggable={false}
                   onError={handleWatchImageError}
                 />
-                <div className="rlb-floor-shadow" />
-              </div>
-            );
-          })}
-
-          {/* Buy Now & Add to Bag Buttons directly below the active watch */}
-          {featuredProduct && (
-            <div className="rlb-stage-actions">
-              <button
-                type="button"
-                className="rlb-stage-buy-btn"
-                onClick={handleBuyNow}
-              >
-                <ShoppingBag size={16} strokeWidth={1.5} />
-                <span>Buy now</span>
               </button>
-
-              <button
-                type="button"
-                className={`rlb-stage-cart-btn ${stageAdded ? 'is-added' : ''}`}
-                onClick={handleStageAddToCart}
-              >
-                {stageAdded ? (
-                  <>
-                    <Check size={16} strokeWidth={1.5} />
-                    <span>Added to bag</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus size={16} strokeWidth={1.5} />
-                    <span>Add to bag</span>
-                  </>
-                )}
-              </button>
+              <div className="rlb-floor-shadow" aria-hidden="true" />
             </div>
-          )}
 
-          {/* Brief Watch Detail Panel (shown beside the watch after scrolling) */}
-          {hasScrolled && featuredProduct && (
+            {activeImages.length > 1 && (
+              <div className="rlb-thumb-strip" role="tablist" aria-label="Product photos">
+                {activeImages.map((url, idx) => (
+                  <button
+                    key={`${url}-${idx}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === safePhotoIndex}
+                    aria-label={`View photo ${idx + 1}`}
+                    className={`rlb-thumb-btn ${idx === safePhotoIndex ? 'is-active' : ''}`}
+                    onClick={() => setActivePhotoIndex(idx)}
+                  >
+                    <img
+                      src={url}
+                      alt=""
+                      loading="lazy"
+                      onError={handleWatchImageError}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Always-visible Product Details & Actions */}
+          {featuredProduct && (
             <div className="rlb-detail-panel" key={featuredProduct.id}>
-              <span className="rlb-detail-category">{featuredProduct.category}</span>
-              <h2 className="rlb-detail-title">{featuredProduct.title}</h2>
+              <div className="rlb-detail-eyebrow-row">
+                <span className="rlb-detail-category">{featuredProduct.category}</span>
+                <span className="rlb-detail-index">
+                  {String(activeIndex + 1).padStart(2, '0')} / {String(totalLooks).padStart(2, '0')}
+                </span>
+              </div>
+
+              <h1 className="rlb-detail-title">{featuredProduct.title}</h1>
               <p className="rlb-detail-subtitle">{featuredProduct.subtitle}</p>
               <p className="rlb-detail-price">{featuredProduct.formattedPrice}</p>
+
               <div className="rlb-detail-divider" />
+
               <p className="rlb-detail-desc">{featuredProduct.description}</p>
+
               {featuredProduct.specs?.length > 0 && (
                 <ul className="rlb-detail-specs" aria-label="Watch Specifications">
-                  {featuredProduct.specs.map((spec) => (
+                  {featuredProduct.specs.slice(0, 4).map((spec) => (
                     <li key={spec}>{spec}</li>
                   ))}
                 </ul>
               )}
+
+              <div className="rlb-stage-actions">
+                <button
+                  type="button"
+                  className="rlb-stage-buy-btn"
+                  onClick={handleBuyNow}
+                >
+                  <ShoppingBag size={16} strokeWidth={1.5} />
+                  <span>Buy now</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`rlb-stage-cart-btn ${stageAdded ? 'is-added' : ''}`}
+                  onClick={handleStageAddToCart}
+                >
+                  {stageAdded ? (
+                    <>
+                      <Check size={16} strokeWidth={1.5} />
+                      <span>Added to bag</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={16} strokeWidth={1.5} />
+                      <span>Add to bag</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="rlb-stage-view-btn"
+                  onClick={() => navigate(`/product/${featuredProduct.id}`)}
+                >
+                  <span>Details</span>
+                  <ArrowUpRight size={15} strokeWidth={1.5} />
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -465,7 +541,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         aria-label="Collection Scroll Menu"
       >
         <div className="rlb-rail-list">
-          {railEntries.map(({ look, lookIdx, product }, idx) => {
+          {railEntries.map(({ look, lookIdx, product, photoCount }, idx) => {
             const isAdded = Boolean(addedProductMap[product.id]);
             const isSelected = lookIdx === activeIndex;
             return (
@@ -474,9 +550,15 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                 className={`rlb-card ${idx % 2 === 0 ? 'is-even' : 'is-odd'} ${
                   isSelected ? 'is-selected' : ''
                 }`}
-                onClick={() => navigate(`/product/${product.id}`)}
+                onClick={() => selectLook(lookIdx)}
               >
                 <div className="rlb-card-media">
+                  {photoCount > 1 && (
+                    <span className="rlb-card-photo-badge" aria-label={`${photoCount} photos`}>
+                      <Images size={11} strokeWidth={1.6} />
+                      <span>{photoCount}</span>
+                    </span>
+                  )}
                   <img
                     src={product.image || FALLBACK_WATCH_IMAGE}
                     alt={product.title}

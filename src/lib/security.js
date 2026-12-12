@@ -513,7 +513,7 @@ export function slugifyProductName(value) {
     .slice(0, 64);
 }
 
-export const MAX_PRODUCT_IMAGES = 8;
+export const MAX_PRODUCT_IMAGES = 20;
 
 export function validateProductInput({
   name,

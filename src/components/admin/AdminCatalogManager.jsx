@@ -241,9 +241,15 @@ function ProductEditorForm({
   };
 
   const syncProductImagesTable = async (productId, productName, urls) => {
-    await supabase.from('product_images').delete().eq('product_id', productId);
+    const { error: delErr } = await supabase
+      .from('product_images')
+      .delete()
+      .eq('product_id', productId);
+    if (delErr) {
+      throw new Error(`Could not refresh product gallery: ${delErr.message}`);
+    }
     if (urls.length > 0) {
-      await supabase.from('product_images').insert(
+      const { error: insErr } = await supabase.from('product_images').insert(
         urls.map((url, idx) => ({
           product_id: productId,
           image_url: url,
@@ -252,6 +258,9 @@ function ProductEditorForm({
           is_primary: idx === 0,
         }))
       );
+      if (insErr) {
+        throw new Error(`Could not save gallery photos: ${insErr.message}`);
+      }
     }
   };
 
