@@ -410,6 +410,94 @@
   color: var(--rlb-cream);
 }
 
+/* Inline Quantity Stepper (Stage, Rail & Mobile Grid) */
+.rlb-stage-qty {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--rlb-cream);
+  background-color: var(--rlb-bg-dark);
+  overflow: hidden;
+}
+
+.rlb-stage-qty-btn {
+  width: 40px;
+  height: 100%;
+  background: transparent;
+  border: 0;
+  color: var(--rlb-cream);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.rlb-stage-qty-btn:hover {
+  background-color: var(--rlb-cream);
+  color: #360409;
+}
+
+.rlb-stage-qty-value {
+  min-width: 30px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--rlb-cream);
+  user-select: none;
+}
+
+.rlb-rail-qty,
+.rlb-mgrid-qty {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--rlb-cream);
+  background-color: rgba(42, 4, 8, 0.9);
+  overflow: hidden;
+}
+
+.rlb-mgrid-qty {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  height: 32px;
+}
+
+.rlb-qty-btn {
+  width: 28px;
+  height: 100%;
+  background: transparent;
+  border: 0;
+  color: var(--rlb-cream);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.rlb-qty-btn:hover,
+.rlb-qty-btn:active {
+  background-color: var(--rlb-cream);
+  color: #360409;
+}
+
+.rlb-qty-value {
+  min-width: 22px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--rlb-cream);
+  user-select: none;
+}
+
 .rlb-stage-buy-btn:focus-visible,
 .rlb-stage-cart-btn:focus-visible,
 .rlb-stage-view-btn:focus-visible,

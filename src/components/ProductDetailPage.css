@@ -246,6 +246,44 @@
   margin-bottom: 32px;
 }
 
+.pdp-qty-stepper {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--text-primary);
+  background-color: var(--surface-deep);
+  overflow: hidden;
+}
+
+.pdp-qty-btn {
+  width: 44px;
+  height: 100%;
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.pdp-qty-btn:hover {
+  background-color: var(--text-primary);
+  color: #360409;
+}
+
+.pdp-qty-value {
+  min-width: 36px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  user-select: none;
+}
+
 .pdp-cta {
   height: 44px;
   padding: 0 24px;

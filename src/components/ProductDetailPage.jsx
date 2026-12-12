@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Plus, Trash2 } from 'lucide-react';
 import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
@@ -22,12 +22,35 @@ export function ProductDetailPage({ productId }) {
     [products, productId]
   );
   const { navigate } = useRouter();
-  const { addToCart } = useCart();
+  const { items, addToCart, updateQuantity, removeFromCart } = useCart();
 
   const defaultVariant = getDefaultVariant(product);
   const [selectedVariantId, setSelectedVariantId] = useState(defaultVariant?.id || '');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [added, setAdded] = useState(false);
+
+  const activeVariantId = selectedVariantId || defaultVariant?.id || '';
+  const cartEntry = useMemo(
+    () =>
+      product
+        ? items.find(
+            (entry) =>
+              entry.productId === product.id &&
+              (!activeVariantId || entry.variantId === activeVariantId)
+          ) || null
+        : null,
+    [items, product, activeVariantId]
+  );
+  const qtyInCart = cartEntry?.quantity || 0;
+
+  const handleDecrement = () => {
+    if (!cartEntry) return;
+    if (cartEntry.quantity <= 1) {
+      removeFromCart(cartEntry.productId, cartEntry.variantId);
+    } else {
+      updateQuantity(cartEntry.productId, cartEntry.variantId, -1);
+    }
+  };
 
   // Track product view + real visible dwell time (pauses when tab is hidden)
   useEffect(() => {
@@ -232,19 +255,51 @@ export function ProductDetailPage({ productId }) {
             )}
 
             <div className="pdp-actions">
-              <button type="button" className="pdp-cta" onClick={handleAdd}>
-                {added ? (
-                  <>
-                    <Check size={16} strokeWidth={1.5} />
-                    <span>Added to bag</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus size={16} strokeWidth={1.5} />
-                    <span>Add to bag</span>
-                  </>
-                )}
-              </button>
+              {qtyInCart > 0 ? (
+                <div
+                  className="pdp-qty-stepper"
+                  role="group"
+                  aria-label={`${product.title} quantity in bag`}
+                >
+                  <button
+                    type="button"
+                    className="pdp-qty-btn"
+                    aria-label={qtyInCart <= 1 ? `Remove ${product.title} from bag` : `Decrease ${product.title} quantity`}
+                    onClick={handleDecrement}
+                  >
+                    {qtyInCart <= 1 ? (
+                      <Trash2 size={16} strokeWidth={1.6} />
+                    ) : (
+                      <Minus size={16} strokeWidth={1.8} />
+                    )}
+                  </button>
+                  <span className="pdp-qty-value" aria-live="polite">
+                    {qtyInCart}
+                  </span>
+                  <button
+                    type="button"
+                    className="pdp-qty-btn"
+                    aria-label={`Increase ${product.title} quantity`}
+                    onClick={handleAdd}
+                  >
+                    <Plus size={16} strokeWidth={1.8} />
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="pdp-cta" onClick={handleAdd}>
+                  {added ? (
+                    <>
+                      <Check size={16} strokeWidth={1.5} />
+                      <span>Added to bag</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={16} strokeWidth={1.5} />
+                      <span>Add to bag</span>
+                    </>
+                  )}
+                </button>
+              )}
 
               <button type="button" className="pdp-bag-link" onClick={() => navigate('/cart')}>
                 View bag

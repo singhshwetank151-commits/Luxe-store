@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
+  Minus,
+  Trash2,
   Check,
   ShoppingBag,
   ArrowUpRight,
@@ -91,8 +93,18 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   const railRef = useRef(null);
   const timersRef = useRef(new Map());
 
-  const { addToCart, items } = useCart();
+  const { addToCart, updateQuantity, removeFromCart, items } = useCart();
   const { navigate } = useRouter();
+
+  const cartEntryByProductId = useMemo(() => {
+    const map = new Map();
+    for (const entry of items) {
+      if (!map.has(entry.productId)) {
+        map.set(entry.productId, entry);
+      }
+    }
+    return map;
+  }, [items]);
 
   const mobileCategories = useMemo(
     () => ['All', ...Array.from(new Set(catalogProducts.map((p) => p.category)))],
@@ -274,8 +286,30 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     timersRef.current.set('stage-add', nextTimer);
   };
 
+  const handleDecrementProduct = (e, product) => {
+    e.stopPropagation();
+    const entry = cartEntryByProductId.get(product.id);
+    if (!entry) return;
+    if (entry.quantity <= 1) {
+      removeFromCart(entry.productId, entry.variantId);
+    } else {
+      updateQuantity(entry.productId, entry.variantId, -1);
+    }
+  };
+
+  const handleStageDecrement = () => {
+    if (!featuredProduct) return;
+    const entry = cartEntryByProductId.get(featuredProduct.id);
+    if (!entry) return;
+    if (entry.quantity <= 1) {
+      removeFromCart(entry.productId, entry.variantId);
+    } else {
+      updateQuantity(entry.productId, entry.variantId, -1);
+    }
+  };
+
   const handleBuyNow = () => {
-    if (featuredProduct && !items.some((i) => i.productId === featuredProduct.id)) {
+    if (featuredProduct && !cartEntryByProductId.has(featuredProduct.id)) {
       addToCart(featuredProduct.id);
     }
     navigate('/checkout');
@@ -322,7 +356,8 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
 
         <div className="rlb-mgrid">
           {mobileProducts.map((product, index) => {
-            const isAdded = Boolean(addedProductMap[product.id]);
+            const cartEntry = cartEntryByProductId.get(product.id);
+            const qtyInCart = cartEntry?.quantity || 0;
             const photoCount = getProductImages(product, product.image).length;
             return (
               <article
@@ -346,14 +381,47 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                     </span>
                   )}
 
-                  <button
-                    type="button"
-                    className={`rlb-mgrid-add ${isAdded ? 'is-added' : ''}`}
-                    aria-label={isAdded ? `${product.title} added to bag` : `Add ${product.title} to bag`}
-                    onClick={(e) => handleAddProduct(e, product)}
-                  >
-                    {isAdded ? <Check size={16} strokeWidth={1.5} /> : <Plus size={16} strokeWidth={1.5} />}
-                  </button>
+                  {qtyInCart > 0 ? (
+                    <div
+                      className="rlb-mgrid-qty"
+                      role="group"
+                      aria-label={`${product.title} quantity in bag`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="rlb-qty-btn"
+                        aria-label={qtyInCart <= 1 ? `Remove ${product.title} from bag` : `Decrease ${product.title} quantity`}
+                        onClick={(e) => handleDecrementProduct(e, product)}
+                      >
+                        {qtyInCart <= 1 ? (
+                          <Trash2 size={13} strokeWidth={1.6} />
+                        ) : (
+                          <Minus size={13} strokeWidth={1.8} />
+                        )}
+                      </button>
+                      <span className="rlb-qty-value" aria-live="polite">
+                        {qtyInCart}
+                      </span>
+                      <button
+                        type="button"
+                        className="rlb-qty-btn"
+                        aria-label={`Increase ${product.title} quantity`}
+                        onClick={(e) => handleAddProduct(e, product)}
+                      >
+                        <Plus size={13} strokeWidth={1.8} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="rlb-mgrid-add"
+                      aria-label={`Add ${product.title} to bag`}
+                      onClick={(e) => handleAddProduct(e, product)}
+                    >
+                      <Plus size={16} strokeWidth={1.5} />
+                    </button>
+                  )}
 
                   <img
                     src={product.image || FALLBACK_WATCH_IMAGE}
@@ -495,23 +563,59 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                   <span>Buy now</span>
                 </button>
 
-                <button
-                  type="button"
-                  className={`rlb-stage-cart-btn ${stageAdded ? 'is-added' : ''}`}
-                  onClick={handleStageAddToCart}
-                >
-                  {stageAdded ? (
-                    <>
-                      <Check size={16} strokeWidth={1.5} />
-                      <span>Added to bag</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus size={16} strokeWidth={1.5} />
-                      <span>Add to bag</span>
-                    </>
-                  )}
-                </button>
+                {cartEntryByProductId.get(featuredProduct.id)?.quantity > 0 ? (
+                  <div
+                    className="rlb-stage-qty"
+                    role="group"
+                    aria-label={`${featuredProduct.title} quantity in bag`}
+                  >
+                    <button
+                      type="button"
+                      className="rlb-stage-qty-btn"
+                      aria-label={
+                        cartEntryByProductId.get(featuredProduct.id).quantity <= 1
+                          ? `Remove ${featuredProduct.title} from bag`
+                          : `Decrease ${featuredProduct.title} quantity`
+                      }
+                      onClick={handleStageDecrement}
+                    >
+                      {cartEntryByProductId.get(featuredProduct.id).quantity <= 1 ? (
+                        <Trash2 size={15} strokeWidth={1.6} />
+                      ) : (
+                        <Minus size={15} strokeWidth={1.8} />
+                      )}
+                    </button>
+                    <span className="rlb-stage-qty-value" aria-live="polite">
+                      {cartEntryByProductId.get(featuredProduct.id).quantity}
+                    </span>
+                    <button
+                      type="button"
+                      className="rlb-stage-qty-btn"
+                      aria-label={`Increase ${featuredProduct.title} quantity`}
+                      onClick={handleStageAddToCart}
+                    >
+                      <Plus size={15} strokeWidth={1.8} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`rlb-stage-cart-btn ${stageAdded ? 'is-added' : ''}`}
+                    onClick={handleStageAddToCart}
+                  >
+                    {stageAdded ? (
+                      <>
+                        <Check size={16} strokeWidth={1.5} />
+                        <span>Added to bag</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={16} strokeWidth={1.5} />
+                        <span>Add to bag</span>
+                      </>
+                    )}
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -542,7 +646,8 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       >
         <div className="rlb-rail-list">
           {railEntries.map(({ look, lookIdx, product, photoCount }, idx) => {
-            const isAdded = Boolean(addedProductMap[product.id]);
+            const cartEntry = cartEntryByProductId.get(product.id);
+            const qtyInCart = cartEntry?.quantity || 0;
             const isSelected = lookIdx === activeIndex;
             return (
               <article
@@ -574,14 +679,47 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                     <p className="rlb-card-price">{product.formattedPrice}</p>
                   </div>
 
-                  <button
-                    type="button"
-                    className={`rlb-add-btn ${isAdded ? 'is-added' : ''}`}
-                    aria-label={isAdded ? `${product.title} added to bag` : `Add ${product.title} to bag`}
-                    onClick={(e) => handleAddProduct(e, product)}
-                  >
-                    {isAdded ? <Check size={16} strokeWidth={1.5} /> : <Plus size={16} strokeWidth={1.5} />}
-                  </button>
+                  {qtyInCart > 0 ? (
+                    <div
+                      className="rlb-rail-qty"
+                      role="group"
+                      aria-label={`${product.title} quantity in bag`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="rlb-qty-btn"
+                        aria-label={qtyInCart <= 1 ? `Remove ${product.title} from bag` : `Decrease ${product.title} quantity`}
+                        onClick={(e) => handleDecrementProduct(e, product)}
+                      >
+                        {qtyInCart <= 1 ? (
+                          <Trash2 size={13} strokeWidth={1.6} />
+                        ) : (
+                          <Minus size={13} strokeWidth={1.8} />
+                        )}
+                      </button>
+                      <span className="rlb-qty-value" aria-live="polite">
+                        {qtyInCart}
+                      </span>
+                      <button
+                        type="button"
+                        className="rlb-qty-btn"
+                        aria-label={`Increase ${product.title} quantity`}
+                        onClick={(e) => handleAddProduct(e, product)}
+                      >
+                        <Plus size={13} strokeWidth={1.8} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="rlb-add-btn"
+                      aria-label={`Add ${product.title} to bag`}
+                      onClick={(e) => handleAddProduct(e, product)}
+                    >
+                      <Plus size={16} strokeWidth={1.5} />
+                    </button>
+                  )}
                 </div>
               </article>
             );
