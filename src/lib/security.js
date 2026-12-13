@@ -497,11 +497,23 @@ export function buildSafeUpiIntentUrl({ upiId, payeeName, amount, orderNumber })
   return `upi://pay?${params.toString()}`;
 }
 
+export const ALLOWED_VIDEO_MIME_TYPES = Object.freeze([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
+
+export const MAX_VIDEO_FILE_BYTES = 50 * 1024 * 1024;
+
 export function isSafeAssetImageUrl(rawUrl) {
   const clean = String(rawUrl || '').trim();
   if (!clean) return true;
   if (clean.startsWith('/') && !clean.startsWith('//')) return !containsControlChar(clean);
   return /^https:\/\/[^\s<>]+$/i.test(clean);
+}
+
+export function isSafeAssetVideoUrl(rawUrl) {
+  return isSafeAssetImageUrl(rawUrl);
 }
 
 export function slugifyProductName(value) {
@@ -527,6 +539,7 @@ export function validateProductInput({
   fullDescription,
   mainImageUrl,
   imageUrls,
+  videoUrl,
   status,
   specsText,
 }) {
@@ -571,6 +584,10 @@ export function validateProductInput({
     return { ok: false, error: `A product can have at most ${MAX_PRODUCT_IMAGES} photos.` };
   }
   const cleanImageUrl = cleanedImages[0] || '';
+  const cleanVideoUrl = String(videoUrl || '').trim().slice(0, 500);
+  if (cleanVideoUrl && !isSafeAssetVideoUrl(cleanVideoUrl)) {
+    return { ok: false, error: 'Video URL must be an https:// URL or relative site path.' };
+  }
   const cleanStatus = status === 'inactive' ? 'inactive' : 'active';
 
   if (cleanName.length < 2) {
@@ -612,6 +629,7 @@ export function validateProductInput({
       fullDescription: sanitizePlainText(fullDescription || '', 2000),
       mainImageUrl: cleanImageUrl || null,
       imageUrls: cleanedImages,
+      videoUrl: cleanVideoUrl || null,
       status: cleanStatus,
       specs,
     },

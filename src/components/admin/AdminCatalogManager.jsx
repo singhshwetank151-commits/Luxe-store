@@ -10,14 +10,17 @@ import {
   Star,
   Trash2,
   Upload,
+  Video,
   X,
 } from 'lucide-react';
 import { formatInr } from '../../lib/currency';
 import { supabase } from '../../lib/supabase';
 import {
   ALLOWED_PROOF_MIME_TYPES,
+  ALLOWED_VIDEO_MIME_TYPES,
   MAX_PRODUCT_IMAGES,
   MAX_PROOF_FILE_BYTES,
+  MAX_VIDEO_FILE_BYTES,
   isSafeAssetImageUrl,
   slugifyProductName,
   validateInventoryAdjustment,
@@ -29,6 +32,12 @@ function getExt(mime) {
   if (mime === 'image/png') return 'png';
   if (mime === 'image/webp') return 'webp';
   return 'jpg';
+}
+
+function getVideoExt(mime, fileName = '') {
+  if (mime === 'video/webm' || /\.webm$/i.test(fileName)) return 'webm';
+  if (mime === 'video/quicktime' || /\.mov$/i.test(fileName)) return 'mov';
+  return 'mp4';
 }
 
 function makeSuggestedSku(name) {
@@ -79,6 +88,7 @@ function createEmptyDraft(categories) {
     shortDescription: '',
     fullDescription: '',
     imageUrls: [],
+    videoUrl: '',
     status: 'active',
     specsText: 'Mechanical Automatic\nSapphire Crystal\n100m Water Resistance',
   };
@@ -95,10 +105,13 @@ function ProductEditorForm({
   const [form, setForm] = useState(initialDraft);
   const [urlInput, setUrlInput] = useState('');
   const [uploadingCount, setUploadingCount] = useState(0);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
+  const videoFileRef = useRef(null);
 
   const uploadingImage = uploadingCount > 0;
+  const uploadingAny = uploadingImage || uploadingVideo;
   const imageUrls = Array.isArray(form.imageUrls) ? form.imageUrls : [];
   const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - imageUrls.length);
 
@@ -240,6 +253,59 @@ function ProductEditorForm({
     }
   };
 
+  const handleVideoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !supabase) return;
+
+    const extMatches = /\.(mp4|webm|mov)$/i.test(file.name || '');
+    const mimeMatches = file.type && ALLOWED_VIDEO_MIME_TYPES.includes(file.type);
+    if (!mimeMatches && !(file.type === '' && extMatches)) {
+      setFeedback({ type: 'error', text: 'Only MP4, WebM, or MOV videos are supported.' });
+      if (videoFileRef.current) videoFileRef.current.value = '';
+      return;
+    }
+
+    if (file.size > MAX_VIDEO_FILE_BYTES) {
+      setFeedback({ type: 'error', text: 'Timepiece video must be 50 MB or smaller.' });
+      if (videoFileRef.current) videoFileRef.current.value = '';
+      return;
+    }
+
+    setUploadingVideo(true);
+    try {
+      const slug = slugifyProductName(form.name || form.sku || 'watch') || 'watch';
+      const ext = getVideoExt(file.type, file.name);
+      const contentType = file.type || (ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4');
+      const path = `catalog/${slug}-${Date.now()}.${ext}`;
+
+      const { error: uploadErr } = await withNetworkGuard(
+        supabase.storage.from('product-videos').upload(path, file, {
+          contentType,
+          upsert: false,
+        }),
+        60000
+      );
+      if (uploadErr) {
+        setFeedback({ type: 'error', text: `Video upload failed: ${uploadErr.message}` });
+        return;
+      }
+
+      const { data: pub } = supabase.storage.from('product-videos').getPublicUrl(path);
+      if (pub?.publicUrl) {
+        updateField('videoUrl', pub.publicUrl);
+        setFeedback({ type: 'success', text: 'Timepiece video uploaded.' });
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to upload video.',
+      });
+    } finally {
+      setUploadingVideo(false);
+      if (videoFileRef.current) videoFileRef.current.value = '';
+    }
+  };
+
   const syncProductImagesTable = async (productId, productName, urls) => {
     const { error: delErr } = await supabase
       .from('product_images')
@@ -301,6 +367,7 @@ function ProductEditorForm({
               short_description: d.shortDescription || null,
               full_description: d.fullDescription || null,
               main_image_url: d.mainImageUrl,
+              video_url: d.videoUrl,
               status: d.status,
             })
             .eq('id', form.id),
@@ -360,6 +427,7 @@ function ProductEditorForm({
             short_description: d.shortDescription || null,
             full_description: d.fullDescription || null,
             main_image_url: d.mainImageUrl,
+            video_url: d.videoUrl,
             status: d.status,
             is_new_arrival: true,
           })
@@ -667,6 +735,68 @@ function ProductEditorForm({
           )}
         </div>
 
+        {/* TIMEPIECE VIDEO (OPTIONAL) */}
+        <div className="adm-field adm-full-span">
+          <span>Product video (optional · MP4, WebM, MOV up to 50 MB)</span>
+
+          <div className="adm-gallery-controls">
+            <input
+              ref={videoFileRef}
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              className="adm-hidden-file"
+              onChange={handleVideoUpload}
+            />
+            <button
+              type="button"
+              className="adm-secondary-btn"
+              disabled={uploadingVideo}
+              onClick={() => videoFileRef.current?.click()}
+            >
+              <Video size={15} strokeWidth={1.5} />
+              <span>{uploadingVideo ? 'Uploading video...' : form.videoUrl ? 'Replace video' : 'Upload video'}</span>
+            </button>
+
+            <div className="adm-url-add-group">
+              <input
+                type="url"
+                maxLength={500}
+                placeholder="Or paste https:// MP4/WebM video URL..."
+                value={form.videoUrl || ''}
+                onChange={(e) => updateField('videoUrl', e.target.value)}
+              />
+              {form.videoUrl && (
+                <button
+                  type="button"
+                  className="adm-secondary-btn adm-danger-ghost"
+                  onClick={() => updateField('videoUrl', '')}
+                >
+                  <X size={15} strokeWidth={1.5} />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {form.videoUrl ? (
+            <div className="adm-video-preview-card">
+              <video
+                src={form.videoUrl}
+                controls
+                muted
+                playsInline
+                preload="metadata"
+                className="adm-video-player"
+              />
+            </div>
+          ) : (
+            <div className="adm-gallery-empty">
+              <Video size={18} strokeWidth={1.5} />
+              <span>Upload a wrist-roll or movement clip to showcase this timepiece in motion.</span>
+            </div>
+          )}
+        </div>
+
         <label className="adm-field adm-full-span">
           <span>Full description</span>
           <textarea
@@ -692,7 +822,7 @@ function ProductEditorForm({
       </div>
 
       <div className="adm-inline-actions">
-        <button type="submit" className="adm-primary-btn" disabled={saving || uploadingImage}>
+        <button type="submit" className="adm-primary-btn" disabled={saving || uploadingAny}>
           <Check size={16} strokeWidth={1.5} />
           <span>{saving ? 'Saving...' : isEditing ? 'Save timepiece changes' : 'Create timepiece'}</span>
         </button>
@@ -852,6 +982,12 @@ function ProductCatalogCard({
               <span className="adm-pill">
                 {photos.length} {photos.length === 1 ? 'photo' : 'photos'}
               </span>
+              {product.video_url && (
+                <span className="adm-pill adm-pill-with-icon">
+                  <Video size={12} strokeWidth={1.6} />
+                  <span>Video</span>
+                </span>
+              )}
               {Number(product.total_sold || 0) > 0 && (
                 <span className="adm-pill">{product.total_sold} sold</span>
               )}
@@ -996,6 +1132,7 @@ export function AdminCatalogManager({
       shortDescription: prod.short_description || '',
       fullDescription: prod.full_description || '',
       imageUrls: extractOrderedProductImages(prod),
+      videoUrl: prod.video_url || '',
       status: prod.status || 'active',
       specsText: '',
     });

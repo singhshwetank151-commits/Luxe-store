@@ -227,6 +227,25 @@
   display: block;
 }
 
+.rlb-main-video {
+  max-width: 100%;
+  max-height: clamp(260px, 44dvh, 420px);
+  width: 100%;
+  border-radius: 12px;
+  background-color: #160204;
+  object-fit: contain;
+  display: block;
+  z-index: 2;
+}
+
+.rlb-thumb-video {
+  flex-direction: column;
+  gap: 3px;
+  color: var(--rlb-cream);
+  font-size: 10px;
+  font-weight: 500;
+}
+
 .rlb-thumb-btn:hover {
   opacity: 0.95;
   border-color: var(--border-strong);

@@ -748,6 +748,54 @@ test('SEO sitemap.xml: exists, is valid XML, and includes core storefront routes
   assert.ok(xml.trim().endsWith('</urlset>'));
 });
 
+test('Product video support: validates video URLs safely and maps video_url on catalog products', () => {
+  const validWithVideo = validateProductInput({
+    name: 'Tourbillon Video Edition',
+    brand: 'Luxe Store',
+    sku: 'LS-VID-01',
+    sellingPrice: 28500,
+    stockQuantity: 3,
+    imageUrls: ['https://example.supabase.co/watch.png'],
+    videoUrl: 'https://example.supabase.co/storage/v1/object/public/product-videos/catalog/watch.mp4',
+  });
+  assert.equal(validWithVideo.ok, true);
+  assert.equal(
+    validWithVideo.data.videoUrl,
+    'https://example.supabase.co/storage/v1/object/public/product-videos/catalog/watch.mp4'
+  );
+
+  const badSchemeVideo = validateProductInput({
+    name: 'Tourbillon Video Edition',
+    brand: 'Luxe Store',
+    sku: 'LS-VID-02',
+    sellingPrice: 28500,
+    stockQuantity: 3,
+    imageUrls: ['https://example.supabase.co/watch.png'],
+    videoUrl: 'javascript:alert(1)',
+  });
+  assert.equal(badSchemeVideo.ok, false);
+
+  const mapped = mapSupabaseProduct({
+    id: 'db-vid-1',
+    name: 'Tourbillon Video Edition',
+    slug: 'tourbillon-video-edition',
+    selling_price: 28500,
+    main_image_url: 'https://example.supabase.co/watch.png',
+    video_url: 'https://example.supabase.co/video.mp4',
+  });
+  assert.equal(mapped.videoUrl, 'https://example.supabase.co/video.mp4');
+
+  const mappedUnsafe = mapSupabaseProduct({
+    id: 'db-vid-2',
+    name: 'Unsafe Video Edition',
+    slug: 'unsafe-video-edition',
+    selling_price: 28500,
+    main_image_url: 'https://example.supabase.co/watch.png',
+    video_url: 'javascript:alert(1)',
+  });
+  assert.equal(mappedUnsafe.videoUrl, null);
+});
+
 
 
 

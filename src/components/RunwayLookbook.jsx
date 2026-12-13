@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Images,
+  Play,
 } from 'lucide-react';
 import { RUNWAY_LOOKS } from '../data/runwayLooks';
 import { FALLBACK_WATCH_IMAGE, getProductById } from '../data/catalog';
@@ -195,21 +196,32 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     [featuredProduct, activeLook?.modelImage]
   );
 
+  const activeMediaSlides = useMemo(() => {
+    const slides = activeImages.map((url) => ({ type: 'image', url }));
+    if (featuredProduct?.videoUrl) {
+      slides.push({ type: 'video', url: featuredProduct.videoUrl });
+    }
+    return slides;
+  }, [activeImages, featuredProduct?.videoUrl]);
+
   const safePhotoIndex =
-    activeImages.length > 0 ? Math.min(activePhotoIndex, activeImages.length - 1) : 0;
-  const activeImageSrc = activeImages[safePhotoIndex] || FALLBACK_WATCH_IMAGE;
+    activeMediaSlides.length > 0 ? Math.min(activePhotoIndex, activeMediaSlides.length - 1) : 0;
+  const activeSlide = activeMediaSlides[safePhotoIndex] || {
+    type: 'image',
+    url: FALLBACK_WATCH_IMAGE,
+  };
 
   const handlePrevPhoto = useCallback(() => {
-    if (activeImages.length <= 1) return;
-    setActivePhotoIndex((prev) => (prev - 1 + activeImages.length) % activeImages.length);
-  }, [activeImages.length]);
+    if (activeMediaSlides.length <= 1) return;
+    setActivePhotoIndex((prev) => (prev - 1 + activeMediaSlides.length) % activeMediaSlides.length);
+  }, [activeMediaSlides.length]);
 
   const handleNextPhoto = useCallback(() => {
-    if (activeImages.length <= 1) return;
-    setActivePhotoIndex((prev) => (prev + 1) % activeImages.length);
-  }, [activeImages.length]);
+    if (activeMediaSlides.length <= 1) return;
+    setActivePhotoIndex((prev) => (prev + 1) % activeMediaSlides.length);
+  }, [activeMediaSlides.length]);
 
-  // Scoped keyboard navigation: Up/Down switches watch, Left/Right switches photo
+  // Scoped keyboard navigation: Up/Down switches watch, Left/Right switches media
   const handleKeyDown = useCallback(
     (e) => {
       if (e.key === 'ArrowDown') {
@@ -218,15 +230,15 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         selectLook(activeIndex - 1);
-      } else if (e.key === 'ArrowRight' && activeImages.length > 1) {
+      } else if (e.key === 'ArrowRight' && activeMediaSlides.length > 1) {
         e.preventDefault();
         handleNextPhoto();
-      } else if (e.key === 'ArrowLeft' && activeImages.length > 1) {
+      } else if (e.key === 'ArrowLeft' && activeMediaSlides.length > 1) {
         e.preventDefault();
         handlePrevPhoto();
       }
     },
-    [activeIndex, activeImages.length, selectLook, handleNextPhoto, handlePrevPhoto]
+    [activeIndex, activeMediaSlides.length, selectLook, handleNextPhoto, handlePrevPhoto]
   );
 
   // Record a Collection showcase focus view when shopper lingers >= 2.5s on a watch
@@ -389,13 +401,23 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                     {String(index + 1).padStart(2, '0')}
                   </span>
 
-                  {photoCount > 1 && (
+                  {(photoCount > 1 || product.videoUrl) && (
                     <span
                       className="rlb-mgrid-photos"
-                      aria-label={`${photoCount} photos`}
+                      aria-label={product.videoUrl ? `${photoCount} photos and video` : `${photoCount} photos`}
                     >
-                      <Images size={11} strokeWidth={1.6} />
-                      <span>{photoCount}</span>
+                      {photoCount > 1 && (
+                        <>
+                          <Images size={11} strokeWidth={1.6} />
+                          <span>{photoCount}</span>
+                        </>
+                      )}
+                      {product.videoUrl && (
+                        <>
+                          <Play size={10} strokeWidth={1.7} />
+                          <span>Video</span>
+                        </>
+                      )}
                     </span>
                   )}
 
@@ -479,12 +501,12 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
           {/* Left: Crisp Single Watch Frame + Multi-Photo Gallery */}
           <div className="rlb-gallery-col">
             <div className="rlb-image-frame">
-              {activeImages.length > 1 && (
+              {activeMediaSlides.length > 1 && (
                 <>
                   <button
                     type="button"
                     className="rlb-nav-arrow is-prev"
-                    aria-label="Previous photo"
+                    aria-label="Previous media"
                     onClick={handlePrevPhoto}
                   >
                     <ChevronLeft size={18} strokeWidth={1.6} />
@@ -492,53 +514,74 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                   <button
                     type="button"
                     className="rlb-nav-arrow is-next"
-                    aria-label="Next photo"
+                    aria-label="Next media"
                     onClick={handleNextPhoto}
                   >
                     <ChevronRight size={18} strokeWidth={1.6} />
                   </button>
                   <span className="rlb-photo-counter" aria-live="polite">
-                    {safePhotoIndex + 1} / {activeImages.length}
+                    {safePhotoIndex + 1} / {activeMediaSlides.length}
                   </span>
                 </>
               )}
 
-              <button
-                type="button"
-                className="rlb-image-trigger"
-                aria-label={`Open ${featuredProduct?.title || activeLook.title} details`}
-                onClick={() => featuredProduct && navigate(`/product/${featuredProduct.id}`)}
-              >
-                <img
-                  key={`${featuredProduct?.id || activeLook.id}-${activeImageSrc}`}
-                  src={activeImageSrc}
-                  alt={`${featuredProduct?.title || activeLook.title} — photo ${safePhotoIndex + 1}`}
-                  className="rlb-main-img"
-                  draggable={false}
-                  onError={handleWatchImageError}
+              {activeSlide.type === 'video' ? (
+                <video
+                  key={`${featuredProduct?.id || activeLook.id}-video`}
+                  src={activeSlide.url}
+                  poster={featuredProduct?.image || undefined}
+                  controls
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  className="rlb-main-video"
                 />
-              </button>
+              ) : (
+                <button
+                  type="button"
+                  className="rlb-image-trigger"
+                  aria-label={`Open ${featuredProduct?.title || activeLook.title} details`}
+                  onClick={() => featuredProduct && navigate(`/product/${featuredProduct.id}`)}
+                >
+                  <img
+                    key={`${featuredProduct?.id || activeLook.id}-${activeSlide.url}`}
+                    src={activeSlide.url}
+                    alt={`${featuredProduct?.title || activeLook.title} — photo ${safePhotoIndex + 1}`}
+                    className="rlb-main-img"
+                    draggable={false}
+                    onError={handleWatchImageError}
+                  />
+                </button>
+              )}
               <div className="rlb-floor-shadow" aria-hidden="true" />
             </div>
 
-            {activeImages.length > 1 && (
-              <div className="rlb-thumb-strip" role="tablist" aria-label="Product photos">
-                {activeImages.map((url, idx) => (
+            {activeMediaSlides.length > 1 && (
+              <div className="rlb-thumb-strip" role="tablist" aria-label="Product media">
+                {activeMediaSlides.map((slide, idx) => (
                   <button
-                    key={`${url}-${idx}`}
+                    key={`${slide.type}-${slide.url}-${idx}`}
                     type="button"
                     role="tab"
                     aria-selected={idx === safePhotoIndex}
-                    aria-label={`View photo ${idx + 1}`}
-                    className={`rlb-thumb-btn ${idx === safePhotoIndex ? 'is-active' : ''}`}
+                    aria-label={slide.type === 'video' ? 'Watch timepiece video' : `View photo ${idx + 1}`}
+                    className={`rlb-thumb-btn ${slide.type === 'video' ? 'rlb-thumb-video' : ''} ${idx === safePhotoIndex ? 'is-active' : ''}`}
                     onClick={() => setActivePhotoIndex(idx)}
                   >
-                    <img
-                      src={url}
-                      alt=""
-                      loading="lazy"
-                      onError={handleWatchImageError}
-                    />
+                    {slide.type === 'video' ? (
+                      <>
+                        <Play size={15} strokeWidth={1.7} />
+                        <span>Video</span>
+                      </>
+                    ) : (
+                      <img
+                        src={slide.url}
+                        alt=""
+                        loading="lazy"
+                        onError={handleWatchImageError}
+                      />
+                    )}
                   </button>
                 ))}
               </div>

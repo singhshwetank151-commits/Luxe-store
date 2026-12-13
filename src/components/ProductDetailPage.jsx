@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Play, Plus, Trash2 } from 'lucide-react';
 import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
@@ -111,6 +111,14 @@ export function ProductDetailPage({ productId }) {
     return product.image ? [product.image] : [];
   }, [product]);
 
+  const mediaSlides = useMemo(() => {
+    const slides = galleryImages.map((url) => ({ type: 'image', url }));
+    if (product?.videoUrl) {
+      slides.push({ type: 'video', url: product.videoUrl });
+    }
+    return slides;
+  }, [galleryImages, product?.videoUrl]);
+
   if (!product && catalogLoading) {
     return <ProductDetailSkeleton />;
   }
@@ -130,14 +138,17 @@ export function ProductDetailPage({ productId }) {
   }
 
   const safeImageIndex =
-    galleryImages.length > 0 ? Math.min(activeImageIndex, galleryImages.length - 1) : 0;
-  const currentImage = galleryImages[safeImageIndex] || product.image || FALLBACK_WATCH_IMAGE;
-  const hasMultipleImages = galleryImages.length > 1;
+    mediaSlides.length > 0 ? Math.min(activeImageIndex, mediaSlides.length - 1) : 0;
+  const currentSlide = mediaSlides[safeImageIndex] || {
+    type: 'image',
+    url: product.image || FALLBACK_WATCH_IMAGE,
+  };
+  const hasMultipleSlides = mediaSlides.length > 1;
 
   const stepImage = (delta) => {
-    if (galleryImages.length <= 1) return;
+    if (mediaSlides.length <= 1) return;
     setActiveImageIndex(
-      (prev) => (prev + delta + galleryImages.length) % galleryImages.length
+      (prev) => (prev + delta + mediaSlides.length) % mediaSlides.length
     );
   };
 
@@ -161,9 +172,9 @@ export function ProductDetailPage({ productId }) {
           <div className="pdp-gallery">
             <div
               className="pdp-media"
-              tabIndex={hasMultipleImages ? 0 : undefined}
+              tabIndex={hasMultipleSlides ? 0 : undefined}
               onKeyDown={(e) => {
-                if (!hasMultipleImages) return;
+                if (!hasMultipleSlides) return;
                 if (e.key === 'ArrowRight') {
                   e.preventDefault();
                   stepImage(1);
@@ -173,19 +184,33 @@ export function ProductDetailPage({ productId }) {
                 }
               }}
             >
-              <img
-                src={currentImage}
-                alt={`${product.title}${hasMultipleImages ? ` — photo ${safeImageIndex + 1} of ${galleryImages.length}` : ''}`}
-                className="pdp-img"
-                onError={handleWatchImgError}
-              />
+              {currentSlide.type === 'video' ? (
+                <video
+                  key={currentSlide.url}
+                  src={currentSlide.url}
+                  poster={product.image || undefined}
+                  controls
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  className="pdp-video"
+                />
+              ) : (
+                <img
+                  src={currentSlide.url}
+                  alt={`${product.title}${hasMultipleSlides ? ` — media ${safeImageIndex + 1} of ${mediaSlides.length}` : ''}`}
+                  className="pdp-img"
+                  onError={handleWatchImgError}
+                />
+              )}
 
-              {hasMultipleImages && (
+              {hasMultipleSlides && (
                 <>
                   <button
                     type="button"
                     className="pdp-nav-btn pdp-nav-prev"
-                    aria-label="Previous photo"
+                    aria-label="Previous media"
                     onClick={() => stepImage(-1)}
                   >
                     <ChevronLeft size={18} strokeWidth={1.5} />
@@ -193,35 +218,42 @@ export function ProductDetailPage({ productId }) {
                   <button
                     type="button"
                     className="pdp-nav-btn pdp-nav-next"
-                    aria-label="Next photo"
+                    aria-label="Next media"
                     onClick={() => stepImage(1)}
                   >
                     <ChevronRight size={18} strokeWidth={1.5} />
                   </button>
                   <span className="pdp-photo-count" aria-live="polite">
-                    {safeImageIndex + 1} / {galleryImages.length}
+                    {safeImageIndex + 1} / {mediaSlides.length}
                   </span>
                 </>
               )}
             </div>
 
-            {hasMultipleImages && (
-              <div className="pdp-thumbs" role="tablist" aria-label="Product photos">
-                {galleryImages.map((imgUrl, idx) => (
+            {hasMultipleSlides && (
+              <div className="pdp-thumbs" role="tablist" aria-label="Product media">
+                {mediaSlides.map((slide, idx) => (
                   <button
-                    key={`${imgUrl}-${idx}`}
+                    key={`${slide.type}-${slide.url}-${idx}`}
                     type="button"
                     role="tab"
                     aria-selected={idx === safeImageIndex}
-                    aria-label={`View photo ${idx + 1}`}
-                    className={`pdp-thumb-btn ${idx === safeImageIndex ? 'is-active' : ''}`}
+                    aria-label={slide.type === 'video' ? 'Watch timepiece video' : `View photo ${idx + 1}`}
+                    className={`pdp-thumb-btn ${slide.type === 'video' ? 'pdp-thumb-video' : ''} ${idx === safeImageIndex ? 'is-active' : ''}`}
                     onClick={() => setActiveImageIndex(idx)}
                   >
-                    <img
-                      src={imgUrl}
-                      alt={`${product.title} thumbnail ${idx + 1}`}
-                      onError={handleWatchImgError}
-                    />
+                    {slide.type === 'video' ? (
+                      <>
+                        <Play size={16} strokeWidth={1.7} />
+                        <span>Video</span>
+                      </>
+                    ) : (
+                      <img
+                        src={slide.url}
+                        alt={`${product.title} thumbnail ${idx + 1}`}
+                        onError={handleWatchImgError}
+                      />
+                    )}
                   </button>
                 ))}
               </div>

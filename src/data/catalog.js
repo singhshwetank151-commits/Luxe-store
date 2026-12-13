@@ -122,6 +122,13 @@ export function mapSupabaseProduct(row) {
   }
   const primaryImage = orderedImages[0] || FALLBACK_WATCH_IMAGE;
   const images = orderedImages.length > 0 ? orderedImages : [primaryImage];
+  const rawVideoUrl = String(row.video_url || '').trim();
+  const videoUrl =
+    rawVideoUrl &&
+    ((rawVideoUrl.startsWith('/') && !rawVideoUrl.startsWith('//')) ||
+      /^https:\/\/[^\s<>]+$/i.test(rawVideoUrl))
+      ? rawVideoUrl
+      : null;
   const cleanTitle = normalizeCatalogCopy(row.name || 'Untitled Timepiece');
   const cleanBrand = normalizeCatalogCopy(row.brand || 'Luxe Store');
 
@@ -142,6 +149,7 @@ export function mapSupabaseProduct(row) {
       originalPrice && originalPrice > price ? formatInr(originalPrice) : null,
     image: primaryImage,
     images,
+    videoUrl,
     description: normalizeCatalogCopy(
       row.full_description ||
         row.short_description ||
