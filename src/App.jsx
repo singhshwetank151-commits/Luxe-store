@@ -3,7 +3,8 @@ import { AuthProvider } from './context/AuthContext';
 import { CatalogProvider } from './context/CatalogContext';
 import { CartProvider } from './context/CartContext';
 import { RouterProvider } from './context/RouterContext';
-import { useRouter } from './context/storeHooks';
+import { useRouter, useCatalog } from './context/storeHooks';
+import { applyDocumentSeo } from './lib/seo';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { PageLoader, TopProgressBar } from './components/PageLoader';
@@ -27,10 +28,24 @@ const AdminPanel = lazy(() =>
 
 function AppRoutes() {
   const { route } = useRouter();
+  const { products } = useCatalog();
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine === false : false
   );
   const [bootStage, setBootStage] = useState('visible'); // 'visible' | 'exiting' | 'done'
+
+  useEffect(() => {
+    const activeProduct =
+      route.view === 'product' && route.productId
+        ? products.find(
+            (p) =>
+              p.id === route.productId ||
+              p.slug === route.productId ||
+              p.sku === route.productId
+          ) || null
+        : null;
+    applyDocumentSeo(route, activeProduct);
+  }, [route, products]);
 
   useEffect(() => {
     const prefersReduced =

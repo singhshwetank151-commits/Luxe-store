@@ -739,13 +739,30 @@ test('Catalog hygiene & copy integrity: clears demo items by default, fixes Mass
   );
 });
 
-test('SEO sitemap.xml: exists, is valid XML, and includes core storefront routes', () => {
+test('SEO metadata, schema & sitemap: index.html has concise title, description, canonical, OG tags, JSON-LD, and valid sitemap/robots', () => {
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+  assert.ok(titleMatch && titleMatch[1].length <= 60, 'Title should stay concise (<= 60 chars)');
+  assert.ok(/<meta\s[^>]*name="description"\s[^>]*content="[^"]{50,165}"/i.test(html));
+  assert.ok(/<link\s[^>]*rel="canonical"\s[^>]*href="https:\/\/luxestore\.rz\.pe\/"/i.test(html));
+  assert.ok(/<meta\s[^>]*property="og:title"\s[^>]*content="[^"]+"/i.test(html));
+  assert.ok(/<meta\s[^>]*property="og:image"\s[^>]*content="https:\/\/luxestore\.rz\.pe\/watch\.png"/i.test(html));
+
+  const ldMatch = html.match(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/i);
+  assert.ok(ldMatch, 'Expected structured data JSON-LD script block');
+  const ldJson = JSON.parse(ldMatch[1]);
+  assert.equal(ldJson['@context'], 'https://schema.org');
+  assert.ok(Array.isArray(ldJson['@graph']) && ldJson['@graph'].length >= 2);
+
   const xml = fs.readFileSync(new URL('../public/sitemap.xml', import.meta.url), 'utf8');
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(xml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
-  assert.ok(xml.includes('/</loc>'));
-  assert.ok(xml.includes('/collection</loc>'));
+  assert.ok(xml.includes('<loc>https://luxestore.rz.pe/</loc>'));
+  assert.ok(xml.includes('<loc>https://luxestore.rz.pe/collection</loc>'));
   assert.ok(xml.trim().endsWith('</urlset>'));
+
+  const robots = fs.readFileSync(new URL('../public/robots.txt', import.meta.url), 'utf8');
+  assert.ok(robots.includes('Sitemap: https://luxestore.rz.pe/sitemap.xml'));
 });
 
 test('Product video support: validates video URLs safely and maps video_url on catalog products', () => {
