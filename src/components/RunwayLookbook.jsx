@@ -224,6 +224,9 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   // Scoped keyboard navigation: Up/Down switches watch, Left/Right switches media
   const handleKeyDown = useCallback(
     (e) => {
+      if (e.target instanceof HTMLMediaElement || e.target?.closest?.('video')) {
+        return;
+      }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         selectLook(activeIndex + 1);

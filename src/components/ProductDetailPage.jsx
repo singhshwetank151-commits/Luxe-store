@@ -175,6 +175,9 @@ export function ProductDetailPage({ productId }) {
               tabIndex={hasMultipleSlides ? 0 : undefined}
               onKeyDown={(e) => {
                 if (!hasMultipleSlides) return;
+                if (e.target instanceof HTMLMediaElement || e.target?.closest?.('video')) {
+                  return;
+                }
                 if (e.key === 'ArrowRight') {
                   e.preventDefault();
                   stepImage(1);

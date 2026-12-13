@@ -584,7 +584,10 @@ export function validateProductInput({
     return { ok: false, error: `A product can have at most ${MAX_PRODUCT_IMAGES} photos.` };
   }
   const cleanImageUrl = cleanedImages[0] || '';
-  const cleanVideoUrl = String(videoUrl || '').trim().slice(0, 500);
+  const cleanVideoUrl = String(videoUrl || '').trim();
+  if (cleanVideoUrl.length > 500) {
+    return { ok: false, error: 'Video URL must be 500 characters or fewer.' };
+  }
   if (cleanVideoUrl && !isSafeAssetVideoUrl(cleanVideoUrl)) {
     return { ok: false, error: 'Video URL must be an https:// URL or relative site path.' };
   }

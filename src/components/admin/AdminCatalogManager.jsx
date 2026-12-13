@@ -109,6 +109,7 @@ function ProductEditorForm({
   const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
   const videoFileRef = useRef(null);
+  const latestVideoUrlRef = useRef(initialDraft?.videoUrl || '');
 
   const uploadingImage = uploadingCount > 0;
   const uploadingAny = uploadingImage || uploadingVideo;
@@ -116,6 +117,9 @@ function ProductEditorForm({
   const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - imageUrls.length);
 
   const updateField = (key, value) => {
+    if (key === 'videoUrl') {
+      latestVideoUrlRef.current = value || '';
+    }
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -271,6 +275,7 @@ function ProductEditorForm({
       return;
     }
 
+    const initialVideoUrl = latestVideoUrlRef.current;
     setUploadingVideo(true);
     try {
       const slug = slugifyProductName(form.name || form.sku || 'watch') || 'watch';
@@ -291,7 +296,7 @@ function ProductEditorForm({
       }
 
       const { data: pub } = supabase.storage.from('product-videos').getPublicUrl(path);
-      if (pub?.publicUrl) {
+      if (pub?.publicUrl && latestVideoUrlRef.current === initialVideoUrl) {
         updateField('videoUrl', pub.publicUrl);
         setFeedback({ type: 'success', text: 'Timepiece video uploaded.' });
       }
@@ -763,12 +768,14 @@ function ProductEditorForm({
                 maxLength={500}
                 placeholder="Or paste https:// MP4/WebM video URL..."
                 value={form.videoUrl || ''}
+                disabled={uploadingVideo}
                 onChange={(e) => updateField('videoUrl', e.target.value)}
               />
               {form.videoUrl && (
                 <button
                   type="button"
                   className="adm-secondary-btn adm-danger-ghost"
+                  disabled={uploadingVideo}
                   onClick={() => updateField('videoUrl', '')}
                 >
                   <X size={15} strokeWidth={1.5} />

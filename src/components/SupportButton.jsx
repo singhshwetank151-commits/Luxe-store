@@ -4,18 +4,31 @@ import { Headphones, Mail, MessageCircle, Phone, X } from 'lucide-react';
 export function SupportButton() {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const triggerRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const restoreFocusRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      if (restoreFocusRef.current) {
+        restoreFocusRef.current = false;
+        triggerRef.current?.focus();
+      }
+      return undefined;
+    }
+
+    closeBtnRef.current?.focus();
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
+        restoreFocusRef.current = true;
         setOpen(false);
       }
     };
 
     const handlePointerDown = (e) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        restoreFocusRef.current = false;
         setOpen(false);
       }
     };
@@ -27,6 +40,11 @@ export function SupportButton() {
       document.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [open]);
+
+  const handleCloseFromDialog = () => {
+    restoreFocusRef.current = true;
+    setOpen(false);
+  };
 
   return (
     <div ref={wrapRef} className="support-fab-wrap">
@@ -40,10 +58,11 @@ export function SupportButton() {
           <div className="support-popover-head">
             <span>Luxe Store Concierge</span>
             <button
+              ref={closeBtnRef}
               type="button"
               className="support-popover-close"
               aria-label="Close support menu"
-              onClick={() => setOpen(false)}
+              onClick={handleCloseFromDialog}
             >
               <X size={14} strokeWidth={2} />
             </button>
@@ -75,6 +94,7 @@ export function SupportButton() {
       )}
 
       <button
+        ref={triggerRef}
         type="button"
         className={`support-fab-btn ${open ? 'is-open' : ''}`}
         aria-expanded={open}

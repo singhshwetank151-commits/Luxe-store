@@ -775,6 +775,17 @@ test('Product video support: validates video URLs safely and maps video_url on c
   });
   assert.equal(badSchemeVideo.ok, false);
 
+  const overlongVideo = validateProductInput({
+    name: 'Tourbillon Video Edition',
+    brand: 'Luxe Store',
+    sku: 'LS-VID-03',
+    sellingPrice: 28500,
+    stockQuantity: 3,
+    imageUrls: ['https://example.supabase.co/watch.png'],
+    videoUrl: `https://example.supabase.co/video.mp4?token=${'a'.repeat(480)}`,
+  });
+  assert.equal(overlongVideo.ok, false);
+
   const mapped = mapSupabaseProduct({
     id: 'db-vid-1',
     name: 'Tourbillon Video Edition',
