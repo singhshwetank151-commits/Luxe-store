@@ -1031,7 +1031,7 @@ body,
 
 .home-footer {
   border-top: 1px solid var(--border-hairline);
-  padding: 28px 48px;
+  padding: 28px 48px 84px;
 }
 
 .home-footer-inner {
@@ -1078,7 +1078,7 @@ body,
   }
 
   .home-footer {
-    padding: 24px 28px;
+    padding: 24px 28px 84px;
   }
 }
 
