@@ -113,6 +113,7 @@ function ProductEditorForm({
   const [identifyingImage, setIdentifyingImage] = useState(false);
   const [autoLensOnUpload, setAutoLensOnUpload] = useState(!isEditing);
   const [lensInfo, setLensInfo] = useState(null);
+  const [lensStatus, setLensStatus] = useState(null);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
   const videoFileRef = useRef(null);
@@ -134,7 +135,13 @@ function ProductEditorForm({
   const imageUrls = Array.isArray(form.imageUrls) ? form.imageUrls : [];
   const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - imageUrls.length);
   const coverImageUrl = imageUrls[0] || '';
-  const manualLensUrl = buildGoogleLensSearchUrl(coverImageUrl);
+  const typedUrlCandidate = urlInput.trim();
+  const pendingTypedImageUrl =
+    /^https:\/\/[^\s<>]+$/i.test(typedUrlCandidate) && isSafeAssetImageUrl(typedUrlCandidate)
+      ? typedUrlCandidate
+      : '';
+  const effectiveLensUrl = coverImageUrl || pendingTypedImageUrl;
+  const manualLensUrl = buildGoogleLensSearchUrl(effectiveLensUrl);
 
   const updateField = (key, value) => {
     if (key === 'videoUrl') {
@@ -143,12 +150,17 @@ function ProductEditorForm({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  const setBothStatus = (next) => {
+    setLensStatus(next);
+    setFeedback(next);
+  };
+
   const runLensLookup = async (targetUrl, { mode = 'manual' } = {}) => {
     if (!supabase) return;
     const cleanUrl = String(targetUrl || '').trim();
     if (!/^https:\/\/[^\s<>]+$/i.test(cleanUrl)) {
       if (mode === 'manual') {
-        setFeedback({
+        setBothStatus({
           type: 'error',
           text: 'Upload a photo or paste a public https:// image URL before identifying with AI & Google Lens.',
         });
@@ -159,8 +171,8 @@ function ProductEditorForm({
     lookupSeqRef.current += 1;
     const seq = lookupSeqRef.current;
     setIdentifyingImage(true);
-    setFeedback({
-      type: 'success',
+    setBothStatus({
+      type: 'loading',
       text: 'Scanning image with Google Lens & AI to generate title, specs, and description...',
     });
 
@@ -184,7 +196,7 @@ function ProductEditorForm({
             // Ignore malformed error body
           }
         }
-        setFeedback({
+        setBothStatus({
           type: 'error',
           text: serverError || fnErr?.message || 'AI visual lookup failed. You can still fill details manually.',
         });
@@ -193,7 +205,7 @@ function ProductEditorForm({
 
       const ai = normalizeLensAutofillResult(data, categories);
       if (!ai.name) {
-        setFeedback({
+        setBothStatus({
           type: 'error',
           text: 'AI could not identify this timepiece clearly. Try a sharper dial photo or fill manually.',
         });
@@ -237,7 +249,7 @@ function ProductEditorForm({
         googleLensUrl: ai.googleLensUrl || buildGoogleLensSearchUrl(cleanUrl),
       });
 
-      setFeedback({
+      setBothStatus({
         type: 'success',
         text: `Auto-filled details for ${ai.name} (${ai.provider}). Just enter the Selling price (₹ INR) and save.`,
       });
@@ -249,7 +261,7 @@ function ProductEditorForm({
       }
     } catch (err) {
       if (!mountedRef.current || lookupSeqRef.current !== seq) return;
-      setFeedback({
+      setBothStatus({
         type: 'error',
         text: err instanceof Error ? err.message : 'Unable to reach AI Lens lookup service.',
       });
@@ -258,6 +270,16 @@ function ProductEditorForm({
         setIdentifyingImage(false);
       }
     }
+  };
+
+  const handleManualLensClick = () => {
+    if (!coverImageUrl && pendingTypedImageUrl) {
+      updateField('imageUrls', [pendingTypedImageUrl]);
+      setUrlInput('');
+      runLensLookup(pendingTypedImageUrl, { mode: 'manual' });
+      return;
+    }
+    runLensLookup(coverImageUrl, { mode: 'manual' });
   };
 
   const handleAddImageUrl = () => {
@@ -899,8 +921,8 @@ function ProductEditorForm({
               <button
                 type="button"
                 className="adm-secondary-btn adm-lens-btn"
-                disabled={!coverImageUrl || identifyingImage || uploadingImage}
-                onClick={() => runLensLookup(coverImageUrl, { mode: 'manual' })}
+                disabled={!effectiveLensUrl || identifyingImage || uploadingImage}
+                onClick={handleManualLensClick}
               >
                 <Sparkles size={15} strokeWidth={1.6} />
                 <span>
@@ -931,6 +953,15 @@ function ProductEditorForm({
                 <span>Auto-identify on first photo upload</span>
               </label>
             </div>
+
+            {lensStatus && (
+              <div
+                className={`adm-lens-status adm-lens-status-${lensStatus.type}`}
+                role={lensStatus.type === 'error' ? 'alert' : 'status'}
+              >
+                {lensStatus.text}
+              </div>
+            )}
 
             {lensInfo && (
               <div className="adm-lens-results">

@@ -518,9 +518,21 @@ Deno.serve(async (req: Request) => {
     }
 
     const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
-    const { data: isAdmin } = await adminClient.rpc('is_admin', {
-      check_user_id: userData.user.id,
-    });
+    const [{ data: roleRows, error: roleErr }, { data: profileRow }, { data: userRpcAdmin }] =
+      await Promise.all([
+        adminClient.from('user_roles').select('role').eq('user_id', userData.user.id),
+        adminClient.from('profiles').select('is_restricted').eq('id', userData.user.id).maybeSingle(),
+        userClient.rpc('is_admin', { check_user_id: userData.user.id }),
+      ]);
+
+    const hasAdminRole =
+      !roleErr &&
+      (roleRows || []).some(
+        (r: { role: string }) => r.role === 'admin' || r.role === 'super_admin'
+      );
+    const isRestricted = profileRow?.is_restricted === true;
+    const isAdmin = (!isRestricted && hasAdminRole) || userRpcAdmin === true;
+
     if (!isAdmin) {
       return jsonResponse({ ok: false, error: 'Administrator privileges required.' }, 403, corsHeaders);
     }
