@@ -943,6 +943,12 @@ body,
   background-color: rgba(255, 240, 220, 0.08);
 }
 
+@media (max-width: 767px) {
+  .support-fab-wrap.has-mobile-bottom-bar {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero-left,
   .hero-editorial,

@@ -259,9 +259,32 @@
 
 .pdp-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-bottom: 32px;
+}
+
+.pdp-buy-btn {
+  height: 44px;
+  padding: 0 24px;
+  background-color: var(--text-primary);
+  color: #360409;
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+
+.pdp-buy-btn:hover {
+  background-color: #ffffff;
+  border-color: #ffffff;
 }
 
 .pdp-qty-stepper {
@@ -304,25 +327,32 @@
 
 .pdp-cta {
   height: 44px;
-  padding: 0 24px;
-  background-color: var(--text-primary);
-  color: #360409;
-  border: 1px solid var(--text-primary);
+  padding: 0 22px;
+  background-color: var(--surface-deep);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   font-size: 14px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), transform 160ms var(--ease-out);
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 
 .pdp-cta:hover {
-  background-color: #ffffff;
-  border-color: #ffffff;
+  background-color: var(--surface-raised);
+  border-color: var(--text-primary);
 }
 
+.pdp-cta.is-added {
+  background-color: rgba(255, 240, 220, 0.16);
+  border-color: var(--text-primary);
+}
+
+.pdp-buy-btn:active,
 .pdp-cta:active,
 .pdp-bag-link:active {
   transform: scale(0.98);
@@ -396,7 +426,7 @@
 
 @media (max-width: 767px) {
   .pdp-page {
-    padding: calc(76px + env(safe-area-inset-top)) 16px calc(48px + env(safe-area-inset-bottom));
+    padding: calc(76px + env(safe-area-inset-top)) 16px calc(108px + env(safe-area-inset-bottom));
   }
 
   .pdp-back-btn {
@@ -418,15 +448,42 @@
   }
 
   .pdp-actions {
-    flex-direction: column;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: stretch;
-    gap: 12px;
+    gap: 10px;
+    margin-bottom: 0;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: rgba(54, 4, 9, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border-strong);
+    box-shadow: 0 -10px 28px rgba(14, 1, 3, 0.55);
+    overflow: hidden;
   }
 
-  .pdp-cta,
-  .pdp-bag-link {
+  .pdp-buy-btn,
+  .pdp-cta {
     width: 100%;
     height: 48px;
+    padding: 0 12px;
     justify-content: center;
+    white-space: nowrap;
+  }
+
+  .pdp-qty-stepper {
+    width: 100%;
+    height: 48px;
+    display: grid;
+    grid-template-columns: 44px 1fr 44px;
+  }
+
+  .pdp-bag-link {
+    display: none;
   }
 }

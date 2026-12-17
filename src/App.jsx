@@ -106,7 +106,9 @@ function AppRoutes() {
         )}
         {route.view === 'home' && <Hero />}
       </Suspense>
-      {route.view !== 'admin' && <SupportButton />}
+      {route.view !== 'admin' && (
+        <SupportButton hasMobileBottomBar={route.view === 'product'} />
+      )}
     </>
   );
 }

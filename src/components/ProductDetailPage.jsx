@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Play, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Play, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
@@ -160,6 +160,14 @@ export function ProductDetailPage({ productId }) {
     }
   };
 
+  const handleBuyNow = () => {
+    if (!cartEntry) {
+      const res = addToCart(product.id, selectedVariantId);
+      if (!res.ok) return;
+    }
+    navigate('/checkout');
+  };
+
   return (
     <main className="pdp-page">
       <div className="pdp-container">
@@ -290,6 +298,11 @@ export function ProductDetailPage({ productId }) {
             )}
 
             <div className="pdp-actions">
+              <button type="button" className="pdp-buy-btn" onClick={handleBuyNow}>
+                <ShoppingBag size={16} strokeWidth={1.6} />
+                <span>Buy now</span>
+              </button>
+
               {qtyInCart > 0 ? (
                 <div
                   className="pdp-qty-stepper"
@@ -321,16 +334,20 @@ export function ProductDetailPage({ productId }) {
                   </button>
                 </div>
               ) : (
-                <button type="button" className="pdp-cta" onClick={handleAdd}>
+                <button
+                  type="button"
+                  className={`pdp-cta ${added ? 'is-added' : ''}`}
+                  onClick={handleAdd}
+                >
                   {added ? (
                     <>
                       <Check size={16} strokeWidth={1.5} />
-                      <span>Added to bag</span>
+                      <span>Added to cart</span>
                     </>
                   ) : (
                     <>
                       <Plus size={16} strokeWidth={1.5} />
-                      <span>Add to bag</span>
+                      <span>Add to cart</span>
                     </>
                   )}
                 </button>

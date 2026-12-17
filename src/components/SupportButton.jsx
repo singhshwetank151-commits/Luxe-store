@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Headphones, Mail, MessageCircle, Phone, X } from 'lucide-react';
 
-export function SupportButton() {
+export function SupportButton({ hasMobileBottomBar = false }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
   const triggerRef = useRef(null);
@@ -47,7 +47,10 @@ export function SupportButton() {
   };
 
   return (
-    <div ref={wrapRef} className="support-fab-wrap">
+    <div
+      ref={wrapRef}
+      className={`support-fab-wrap ${hasMobileBottomBar ? 'has-mobile-bottom-bar' : ''}`}
+    >
       {open && (
         <div
           id="luxe-support-menu"
