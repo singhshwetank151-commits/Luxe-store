@@ -26,6 +26,8 @@ import {
   validateStoreSettingsInput,
   validateUpiPaymentProof,
   withNetworkGuard,
+  buildGoogleLensSearchUrl,
+  normalizeLensAutofillResult,
 } from '../src/lib/security.js';
 import {
   DEFAULT_ADMIN_ROUTE_PATH,
@@ -822,6 +824,53 @@ test('Product video support: validates video URLs safely and maps video_url on c
     video_url: 'javascript:alert(1)',
   });
   assert.equal(mappedUnsafe.videoUrl, null);
+});
+
+test('AI Google Lens autofill: sanitizes extracted fields, blocks unsafe links, and never populates selling price', () => {
+  const lensUrl = buildGoogleLensSearchUrl('https://example.supabase.co/watch.png');
+  assert.equal(
+    lensUrl,
+    'https://lens.google.com/uploadbyurl?url=https%3A%2F%2Fexample.supabase.co%2Fwatch.png'
+  );
+  assert.equal(buildGoogleLensSearchUrl('javascript:alert(1)'), '');
+  assert.equal(buildGoogleLensSearchUrl('/watch.png'), '');
+
+  const normalized = normalizeLensAutofillResult(
+    {
+      provider: 'Google Lens + Gemini Vision',
+      product: {
+        name: 'Tissot PRX <script>alert(1)</script> Powermatic 80',
+        brand: 'Tissot',
+        category_slug: 'mechanical-skeleton',
+        short_description: '40mm Brushed 316L Steel Automatic',
+        full_description: 'Swiss automatic wristwatch with integrated bracelet and sapphire crystal.',
+        specifications: ['Movement: Automatic', 'Case: 40mm Steel'],
+        confidence: 'high',
+        selling_price: 99999,
+      },
+      matches: [
+        {
+          title: 'Tissot Official PRX',
+          source: 'tissotwatches.com',
+          link: 'https://www.tissotwatches.com/prx',
+        },
+        {
+          title: 'Bad link',
+          source: 'evil',
+          link: 'javascript:alert(1)',
+        },
+      ],
+    },
+    [{ id: 'cat-mech', slug: 'mechanical-skeleton', name: 'Mechanical Skeleton' }]
+  );
+
+  assert.equal(normalized.name.includes('<'), false);
+  assert.equal(normalized.brand, 'Tissot');
+  assert.equal(normalized.categoryId, 'cat-mech');
+  assert.equal(normalized.specsText, 'Movement: Automatic\nCase: 40mm Steel');
+  assert.equal(normalized.matches[0].link, 'https://www.tissotwatches.com/prx');
+  assert.equal(normalized.matches[1].link, '');
+  assert.equal('sellingPrice' in normalized, false);
 });
 
 

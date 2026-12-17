@@ -1,12 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   Edit3,
+  ExternalLink,
   Image as ImageIcon,
   Plus,
   Search,
+  Sparkles,
   Star,
   Trash2,
   Upload,
@@ -21,7 +23,9 @@ import {
   MAX_PRODUCT_IMAGES,
   MAX_PROOF_FILE_BYTES,
   MAX_VIDEO_FILE_BYTES,
+  buildGoogleLensSearchUrl,
   isSafeAssetImageUrl,
+  normalizeLensAutofillResult,
   slugifyProductName,
   validateInventoryAdjustment,
   validateProductInput,
@@ -106,21 +110,154 @@ function ProductEditorForm({
   const [urlInput, setUrlInput] = useState('');
   const [uploadingCount, setUploadingCount] = useState(0);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [identifyingImage, setIdentifyingImage] = useState(false);
+  const [autoLensOnUpload, setAutoLensOnUpload] = useState(!isEditing);
+  const [lensInfo, setLensInfo] = useState(null);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
   const videoFileRef = useRef(null);
+  const priceInputRef = useRef(null);
   const latestVideoUrlRef = useRef(initialDraft?.videoUrl || '');
+  const lookupSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      lookupSeqRef.current += 1;
+    };
+  }, []);
 
   const uploadingImage = uploadingCount > 0;
   const uploadingAny = uploadingImage || uploadingVideo;
   const imageUrls = Array.isArray(form.imageUrls) ? form.imageUrls : [];
   const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - imageUrls.length);
+  const coverImageUrl = imageUrls[0] || '';
+  const manualLensUrl = buildGoogleLensSearchUrl(coverImageUrl);
 
   const updateField = (key, value) => {
     if (key === 'videoUrl') {
       latestVideoUrlRef.current = value || '';
     }
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const runLensLookup = async (targetUrl, { mode = 'manual' } = {}) => {
+    if (!supabase) return;
+    const cleanUrl = String(targetUrl || '').trim();
+    if (!/^https:\/\/[^\s<>]+$/i.test(cleanUrl)) {
+      if (mode === 'manual') {
+        setFeedback({
+          type: 'error',
+          text: 'Upload a photo or paste a public https:// image URL before identifying with AI & Google Lens.',
+        });
+      }
+      return;
+    }
+
+    lookupSeqRef.current += 1;
+    const seq = lookupSeqRef.current;
+    setIdentifyingImage(true);
+    setFeedback({
+      type: 'success',
+      text: 'Scanning image with Google Lens & AI to generate title, specs, and description...',
+    });
+
+    try {
+      const { data, error: fnErr } = await withNetworkGuard(
+        supabase.functions.invoke('lens-ai-lookup', {
+          body: { imageUrl: cleanUrl },
+        }),
+        32000
+      );
+
+      if (!mountedRef.current || lookupSeqRef.current !== seq) return;
+
+      if (fnErr || !data?.ok) {
+        let serverError = data?.error || '';
+        if (!serverError && fnErr?.context && typeof fnErr.context.json === 'function') {
+          try {
+            const errJson = await fnErr.context.json();
+            serverError = errJson?.error || '';
+          } catch {
+            // Ignore malformed error body
+          }
+        }
+        setFeedback({
+          type: 'error',
+          text: serverError || fnErr?.message || 'AI visual lookup failed. You can still fill details manually.',
+        });
+        return;
+      }
+
+      const ai = normalizeLensAutofillResult(data, categories);
+      if (!ai.name) {
+        setFeedback({
+          type: 'error',
+          text: 'AI could not identify this timepiece clearly. Try a sharper dial photo or fill manually.',
+        });
+        return;
+      }
+
+      setForm((prev) => {
+        const shouldFillName = mode === 'manual' || !prev.name.trim();
+        const shouldFillBrand =
+          mode === 'manual' || !prev.brand.trim() || prev.brand.trim() === 'Luxe Store';
+        const nextName = shouldFillName ? ai.name : prev.name;
+        const nextBrand = shouldFillBrand && ai.brand ? ai.brand : prev.brand;
+        const hasDefaultSku = /^LS-(LUXE|TIME)-\d{3}$/.test(prev.sku || '');
+        const nextSku = hasDefaultSku ? makeSuggestedSku(nextName || nextBrand) : prev.sku;
+
+        return {
+          ...prev,
+          name: nextName,
+          brand: nextBrand,
+          sku: nextSku,
+          categoryId: ai.categoryId || prev.categoryId,
+          shortDescription:
+            mode === 'manual' || !prev.shortDescription.trim()
+              ? ai.shortDescription || prev.shortDescription
+              : prev.shortDescription,
+          fullDescription:
+            mode === 'manual' || !prev.fullDescription.trim()
+              ? ai.fullDescription || prev.fullDescription
+              : prev.fullDescription,
+          specsText:
+            mode === 'manual' || !isEditing
+              ? ai.specsText || prev.specsText
+              : prev.specsText,
+        };
+      });
+
+      setLensInfo({
+        provider: ai.provider,
+        confidence: ai.confidence,
+        matches: ai.matches,
+        googleLensUrl: ai.googleLensUrl || buildGoogleLensSearchUrl(cleanUrl),
+      });
+
+      setFeedback({
+        type: 'success',
+        text: `Auto-filled details for ${ai.name} (${ai.provider}). Just enter the Selling price (₹ INR) and save.`,
+      });
+
+      if (!form.sellingPrice) {
+        window.setTimeout(() => {
+          priceInputRef.current?.focus();
+        }, 60);
+      }
+    } catch (err) {
+      if (!mountedRef.current || lookupSeqRef.current !== seq) return;
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to reach AI Lens lookup service.',
+      });
+    } finally {
+      if (mountedRef.current && lookupSeqRef.current === seq) {
+        setIdentifyingImage(false);
+      }
+    }
   };
 
   const handleAddImageUrl = () => {
@@ -138,8 +275,12 @@ function ProductEditorForm({
       setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per timepiece.` });
       return;
     }
+    const isFirstPhoto = imageUrls.length === 0;
     updateField('imageUrls', [...imageUrls, clean]);
     setUrlInput('');
+    if (isFirstPhoto && autoLensOnUpload && !form.name.trim() && !form.fullDescription.trim()) {
+      runLensLookup(clean, { mode: 'auto' });
+    }
   };
 
   const handleSetPrimary = (index) => {
@@ -226,6 +367,7 @@ function ProductEditorForm({
       }
 
       if (uploadedUrls.length > 0) {
+        const hadPhotosBefore = imageUrls.length > 0;
         setForm((prev) => {
           const prevUrls = Array.isArray(prev.imageUrls) ? prev.imageUrls : [];
           const merged = [...prevUrls];
@@ -236,13 +378,24 @@ function ProductEditorForm({
           }
           return { ...prev, imageUrls: merged };
         });
-        setFeedback({
-          type: 'success',
-          text:
-            skippedForLimit > 0
-              ? `Uploaded ${uploadedUrls.length} photo${uploadedUrls.length === 1 ? '' : 's'} (${skippedForLimit} skipped due to ${MAX_PRODUCT_IMAGES}-photo limit).`
-              : `Uploaded ${uploadedUrls.length} photo${uploadedUrls.length === 1 ? '' : 's'}.`,
-        });
+
+        const shouldAutoLookup =
+          !hadPhotosBefore &&
+          autoLensOnUpload &&
+          !form.name.trim() &&
+          !form.fullDescription.trim();
+
+        if (shouldAutoLookup) {
+          runLensLookup(uploadedUrls[0], { mode: 'auto' });
+        } else {
+          setFeedback({
+            type: 'success',
+            text:
+              skippedForLimit > 0
+                ? `Uploaded ${uploadedUrls.length} photo${uploadedUrls.length === 1 ? '' : 's'} (${skippedForLimit} skipped due to ${MAX_PRODUCT_IMAGES}-photo limit).`
+                : `Uploaded ${uploadedUrls.length} photo${uploadedUrls.length === 1 ? '' : 's'}.`,
+          });
+        }
       } else if (lastErr) {
         setFeedback({ type: 'error', text: `Image upload failed: ${lastErr}` });
       }
@@ -556,6 +709,7 @@ function ProductEditorForm({
         <label className="adm-field">
           <span>Selling price (₹ INR)</span>
           <input
+            ref={priceInputRef}
             type="number"
             required
             min={1}
@@ -735,9 +889,75 @@ function ProductEditorForm({
           ) : (
             <div className="adm-gallery-empty">
               <ImageIcon size={18} strokeWidth={1.5} />
-              <span>Select multiple JPEG, PNG, or WebP files at once to build this watch&apos;s photo gallery.</span>
+              <span>Upload photos of the watch — AI &amp; Google Lens will identify it and auto-fill details so you only enter the price.</span>
             </div>
           )}
+
+          {/* AI + GOOGLE LENS AUTO-FILL PANEL */}
+          <div className="adm-lens-bar">
+            <div className="adm-lens-actions">
+              <button
+                type="button"
+                className="adm-secondary-btn adm-lens-btn"
+                disabled={!coverImageUrl || identifyingImage || uploadingImage}
+                onClick={() => runLensLookup(coverImageUrl, { mode: 'manual' })}
+              >
+                <Sparkles size={15} strokeWidth={1.6} />
+                <span>
+                  {identifyingImage
+                    ? 'Checking Google Lens & AI...'
+                    : 'Auto-fill from image (AI & Lens)'}
+                </span>
+              </button>
+
+              {manualLensUrl && (
+                <a
+                  href={manualLensUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="adm-secondary-btn"
+                >
+                  <ExternalLink size={14} strokeWidth={1.6} />
+                  <span>Open in Google Lens</span>
+                </a>
+              )}
+
+              <label className="adm-lens-toggle">
+                <input
+                  type="checkbox"
+                  checked={autoLensOnUpload}
+                  onChange={(e) => setAutoLensOnUpload(e.target.checked)}
+                />
+                <span>Auto-identify on first photo upload</span>
+              </label>
+            </div>
+
+            {lensInfo && (
+              <div className="adm-lens-results">
+                <div className="adm-lens-meta">
+                  <span>
+                    Matched via <strong>{lensInfo.provider}</strong> ({lensInfo.confidence} confidence)
+                  </span>
+                </div>
+                {lensInfo.matches.length > 0 && (
+                  <ul className="adm-lens-match-list">
+                    {lensInfo.matches.map((match, idx) => (
+                      <li key={`${match.title}-${idx}`}>
+                        {match.link ? (
+                          <a href={match.link} target="_blank" rel="noopener noreferrer">
+                            {match.title}
+                          </a>
+                        ) : (
+                          <span>{match.title}</span>
+                        )}
+                        {match.source && <small> · {match.source}</small>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* TIMEPIECE VIDEO (OPTIONAL) */}
@@ -829,7 +1049,7 @@ function ProductEditorForm({
       </div>
 
       <div className="adm-inline-actions">
-        <button type="submit" className="adm-primary-btn" disabled={saving || uploadingAny}>
+        <button type="submit" className="adm-primary-btn" disabled={saving || uploadingAny || identifyingImage}>
           <Check size={16} strokeWidth={1.5} />
           <span>{saving ? 'Saving...' : isEditing ? 'Save timepiece changes' : 'Create timepiece'}</span>
         </button>

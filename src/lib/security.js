@@ -516,6 +516,63 @@ export function isSafeAssetVideoUrl(rawUrl) {
   return isSafeAssetImageUrl(rawUrl);
 }
 
+export function buildGoogleLensSearchUrl(rawImageUrl) {
+  const clean = String(rawImageUrl || '').trim();
+  if (!clean || clean.length > 1000 || containsControlChar(clean)) return '';
+  if (!/^https:\/\/[^\s<>]+$/i.test(clean)) return '';
+  return `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(clean)}`;
+}
+
+export function normalizeLensAutofillResult(payload, categories = []) {
+  const raw = payload && typeof payload === 'object' ? payload : {};
+  const prod = raw.product && typeof raw.product === 'object' ? raw.product : raw;
+  const categoryList = Array.isArray(categories) ? categories : [];
+
+  const slugMatch = sanitizePlainText(prod.category_slug || '', 64).toLowerCase();
+  const matchedCat =
+    categoryList.find((c) => String(c?.slug || '').toLowerCase() === slugMatch) || null;
+
+  const specs = Array.isArray(prod.specifications)
+    ? prod.specifications.map((line) => sanitizePlainText(line, 120)).filter(Boolean).slice(0, 10)
+    : [];
+
+  const matches = Array.isArray(raw.matches)
+    ? raw.matches
+        .slice(0, 6)
+        .filter((m) => m && typeof m === 'object' && m.title)
+        .map((m) => {
+          const rawLink = String(m.link || '').trim();
+          const safeLink = /^https:\/\/[^\s<>]+$/i.test(rawLink) ? rawLink.slice(0, 500) : '';
+          return {
+            title: sanitizePlainText(m.title, 120),
+            source: sanitizePlainText(m.source || 'Google Lens', 60),
+            link: safeLink,
+          };
+        })
+        .filter((m) => Boolean(m.title))
+    : [];
+
+  const confidence =
+    prod.confidence === 'high' || prod.confidence === 'low' ? prod.confidence : 'medium';
+
+  return {
+    name: sanitizePlainText(prod.name || '', 120),
+    brand: sanitizePlainText(prod.brand || '', 60),
+    categoryId: matchedCat?.id || '',
+    shortDescription: sanitizePlainText(prod.short_description || '', 260),
+    fullDescription: sanitizePlainText(prod.full_description || '', 2000),
+    specsText: specs.join('\n'),
+    confidence,
+    provider: sanitizePlainText(raw.provider || 'Google Lens & Gemini Vision', 80),
+    googleLensUrl:
+      typeof raw.google_lens_url === 'string' &&
+      /^https:\/\/lens\.google\.com\/uploadbyurl\?url=/i.test(raw.google_lens_url)
+        ? raw.google_lens_url
+        : '',
+    matches,
+  };
+}
+
 export function slugifyProductName(value) {
   return String(value || '')
     .toLowerCase()
