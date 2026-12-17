@@ -843,8 +843,9 @@ test('AI Google Lens autofill: sanitizes extracted fields, blocks unsafe links, 
         brand: 'Tissot',
         category_slug: 'mechanical-skeleton',
         short_description: '40mm Brushed 316L Steel Automatic',
-        full_description: 'Swiss automatic wristwatch with integrated bracelet and sapphire crystal.',
-        specifications: ['Movement: Automatic', 'Case: 40mm Steel'],
+        full_description:
+          'Swiss automatic wristwatch with integrated bracelet and sapphire crystal.\n\nCraftsmanship:\n• Movement: Powermatic 80 <script>x</script>',
+        specifications: ['Movement: Automatic', 'Top Notes: Cardamom, Pink Peppercorn, Violet Leaf'],
         confidence: 'high',
         selling_price: 99999,
       },
@@ -867,10 +868,31 @@ test('AI Google Lens autofill: sanitizes extracted fields, blocks unsafe links, 
   assert.equal(normalized.name.includes('<'), false);
   assert.equal(normalized.brand, 'Tissot');
   assert.equal(normalized.categoryId, 'cat-mech');
-  assert.equal(normalized.specsText, 'Movement: Automatic\nCase: 40mm Steel');
+  assert.equal(normalized.fullDescription.includes('\n\n'), true);
+  assert.equal(normalized.fullDescription.includes('<'), false);
+  assert.equal(
+    normalized.specsText,
+    'Movement: Automatic\nTop Notes: Cardamom, Pink Peppercorn, Violet Leaf'
+  );
   assert.equal(normalized.matches[0].link, 'https://www.tissotwatches.com/prx');
   assert.equal(normalized.matches[1].link, '');
   assert.equal('sellingPrice' in normalized, false);
+
+  const fragranceValidated = validateProductInput({
+    name: 'Stronger With You',
+    sku: 'LS-SWY-100',
+    sellingPrice: 7500,
+    stockQuantity: 4,
+    fullDescription: 'Warm fougere fragrance.\n\nTop Notes: Cardamom, Pink Peppercorn.',
+    specsText: 'Top Notes: Cardamom, Pink Peppercorn, Violet Leaf\nBase Notes: Vanilla, Chestnut',
+  });
+  assert.equal(fragranceValidated.ok, true);
+  assert.equal(fragranceValidated.data.specs.length, 2);
+  assert.equal(
+    fragranceValidated.data.specs[0],
+    'Top Notes: Cardamom, Pink Peppercorn, Violet Leaf'
+  );
+  assert.equal(fragranceValidated.data.fullDescription.includes('\n\n'), true);
 });
 
 

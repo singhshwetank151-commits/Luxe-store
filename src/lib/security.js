@@ -132,6 +132,31 @@ export function sanitizePlainText(value, maxLength = 240) {
 }
 
 /**
+ * Strip control chars (except newlines) and angle brackets while preserving structured paragraph breaks.
+ */
+export function sanitizeMultilinePlainText(value, maxLength = 4000) {
+  const input = String(value ?? '').replace(/\r\n?/g, '\n');
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (code === 0x0a) {
+      out += '\n';
+    } else if (code <= 0x1f || code === 0x7f || code === 60 || code === 62) {
+      out += ' ';
+    } else {
+      out += input[i];
+    }
+  }
+  return out
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, maxLength);
+}
+
+/**
  * Validate internal navigation routes to prevent open redirects (`//evil.com`, `javascript:`).
  */
 export function isSafeRoutePath(path) {
@@ -533,7 +558,7 @@ export function normalizeLensAutofillResult(payload, categories = []) {
     categoryList.find((c) => String(c?.slug || '').toLowerCase() === slugMatch) || null;
 
   const specs = Array.isArray(prod.specifications)
-    ? prod.specifications.map((line) => sanitizePlainText(line, 120)).filter(Boolean).slice(0, 10)
+    ? prod.specifications.map((line) => sanitizePlainText(line, 220)).filter(Boolean).slice(0, 16)
     : [];
 
   const matches = Array.isArray(raw.matches)
@@ -560,7 +585,7 @@ export function normalizeLensAutofillResult(payload, categories = []) {
     brand: sanitizePlainText(prod.brand || '', 60),
     categoryId: matchedCat?.id || '',
     shortDescription: sanitizePlainText(prod.short_description || '', 260),
-    fullDescription: sanitizePlainText(prod.full_description || '', 2000),
+    fullDescription: sanitizeMultilinePlainText(prod.full_description || '', 4000),
     specsText: specs.join('\n'),
     confidence,
     provider: sanitizePlainText(raw.provider || 'Google Lens & Gemini Vision', 80),
@@ -670,10 +695,10 @@ export function validateProductInput({
   }
 
   const specs = String(specsText || '')
-    .split(/\r?\n|,/)
-    .map((line) => sanitizePlainText(line, 120))
+    .split(/\r?\n/)
+    .map((line) => sanitizePlainText(line, 220))
     .filter(Boolean)
-    .slice(0, 12);
+    .slice(0, 18);
 
   return {
     ok: true,
@@ -686,7 +711,7 @@ export function validateProductInput({
       stockQuantity: qty,
       lowStockThreshold: threshold,
       shortDescription: sanitizePlainText(shortDescription || '', 260),
-      fullDescription: sanitizePlainText(fullDescription || '', 2000),
+      fullDescription: sanitizeMultilinePlainText(fullDescription || '', 4000),
       mainImageUrl: cleanImageUrl || null,
       imageUrls: cleanedImages,
       videoUrl: cleanVideoUrl || null,

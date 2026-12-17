@@ -1058,8 +1058,8 @@ function ProductEditorForm({
         <label className="adm-field adm-full-span">
           <span>Full description</span>
           <textarea
-            rows={3}
-            maxLength={2000}
+            rows={7}
+            maxLength={4000}
             placeholder="Hand-finished case framing an open-worked automatic calibre..."
             value={form.fullDescription}
             onChange={(e) => updateField('fullDescription', e.target.value)}
@@ -1070,7 +1070,7 @@ function ProductEditorForm({
           <label className="adm-field adm-full-span">
             <span>Key specifications (one per line)</span>
             <textarea
-              rows={3}
+              rows={8}
               placeholder={'Movement: Calibre LS-901 Automatic\nCrystal: Anti-reflective Sapphire\nWater Resistance: 100m'}
               value={form.specsText}
               onChange={(e) => updateField('specsText', e.target.value)}
