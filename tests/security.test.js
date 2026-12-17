@@ -39,6 +39,9 @@ import { formatInr, STORE_CURRENCY } from '../src/lib/currency.js';
 import {
   PRODUCTS,
   buildCleanEditionLabel,
+  extractBrandOptions,
+  extractCategoryOptions,
+  filterCatalogProducts,
   isEligibleStorefrontProduct,
   mapSupabaseProduct,
   mergeCatalogProducts,
@@ -893,6 +896,37 @@ test('AI Google Lens autofill: sanitizes extracted fields, blocks unsafe links, 
     'Top Notes: Cardamom, Pink Peppercorn, Violet Leaf'
   );
   assert.equal(fragranceValidated.data.fullDescription.includes('\n\n'), true);
+});
+
+test('Collection filters: extracts categories & sorted brands cleanly and filters catalog items', () => {
+  const sampleItems = [
+    { id: '1', category: "Men's Watches", brand: 'Rolex' },
+    { id: '2', category: "Men's Watches", brand: 'Omega' },
+    { id: '3', category: 'Perfumes', brand: 'Giorgio Armani' },
+    { id: '4', category: 'Perfumes', brand: 'Tom Ford' },
+  ];
+
+  assert.deepEqual(extractCategoryOptions(sampleItems), ['All', "Men's Watches", 'Perfumes']);
+  assert.deepEqual(extractBrandOptions(sampleItems, 'All'), [
+    'All',
+    'Giorgio Armani',
+    'Omega',
+    'Rolex',
+    'Tom Ford',
+  ]);
+  assert.deepEqual(extractBrandOptions(sampleItems, 'Perfumes'), [
+    'All',
+    'Giorgio Armani',
+    'Tom Ford',
+  ]);
+  assert.deepEqual(
+    filterCatalogProducts(sampleItems, { category: 'All', brand: 'Giorgio Armani' }).map((p) => p.id),
+    ['3']
+  );
+  assert.deepEqual(
+    filterCatalogProducts(sampleItems, { category: "Men's Watches", brand: 'Rolex' }).map((p) => p.id),
+    ['1']
+  );
 });
 
 

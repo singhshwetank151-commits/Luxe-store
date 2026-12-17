@@ -12,7 +12,13 @@ import {
   Play,
 } from 'lucide-react';
 import { RUNWAY_LOOKS } from '../data/runwayLooks';
-import { FALLBACK_WATCH_IMAGE, getProductById } from '../data/catalog';
+import {
+  FALLBACK_WATCH_IMAGE,
+  extractBrandOptions,
+  extractCategoryOptions,
+  filterCatalogProducts,
+  getProductById,
+} from '../data/catalog';
 import { trackProductEvent } from '../lib/analytics';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { CollectionSkeleton } from './PageSkeleton';
@@ -80,15 +86,12 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     return [...liveExtras, ...curatedRemaining].slice(0, MAX_LOOKS);
   }, [propLooks, catalogProducts, productLookup]);
 
-  const totalLooks = looks.length;
-
-  const [activeIndex, setActiveIndex] = useState(() =>
-    totalLooks > 0 ? ((initialIndex % totalLooks) + totalLooks) % totalLooks : 0
-  );
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [stageAdded, setStageAdded] = useState(false);
   const [cartError, setCartError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedBrand, setSelectedBrand] = useState('All');
 
   const railRef = useRef(null);
   const timersRef = useRef(new Map());
@@ -106,22 +109,75 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     return map;
   }, [items]);
 
-  const mobileCategories = useMemo(
-    () => ['All', ...Array.from(new Set(catalogProducts.map((p) => p.category)))],
+  const filterCategories = useMemo(
+    () => extractCategoryOptions(catalogProducts),
     [catalogProducts]
   );
 
-  const mobileProducts = useMemo(
-    () =>
-      selectedCategory === 'All'
-        ? catalogProducts
-        : catalogProducts.filter((p) => p.category === selectedCategory),
+  const filterBrands = useMemo(
+    () => extractBrandOptions(catalogProducts, selectedCategory),
     [catalogProducts, selectedCategory]
   );
 
+  const activeBrand = filterBrands.includes(selectedBrand) ? selectedBrand : 'All';
+
+  const filteredProducts = useMemo(
+    () =>
+      filterCatalogProducts(catalogProducts, {
+        category: selectedCategory,
+        brand: activeBrand,
+      }),
+    [catalogProducts, selectedCategory, activeBrand]
+  );
+
+  const filteredLooks = useMemo(() => {
+    const allowedIds = new Set(filteredProducts.map((p) => p.id));
+    return looks.filter((look) => {
+      const prod = productLookup.get(look.productIds[0]) || getProductById(look.productIds[0]);
+      if (!prod) return false;
+      if (catalogProducts.length === 0) return true;
+      return allowedIds.has(prod.id);
+    });
+  }, [looks, filteredProducts, productLookup, catalogProducts.length]);
+
+  const totalLooks = filteredLooks.length;
+  const safeActiveIndex =
+    totalLooks > 0 ? ((activeIndex % totalLooks) + totalLooks) % totalLooks : 0;
+
+  const hasActiveFilters = selectedCategory !== 'All' || activeBrand !== 'All';
+
+  const handleSelectCategory = useCallback(
+    (category) => {
+      setSelectedCategory(category);
+      const nextBrands = extractBrandOptions(catalogProducts, category);
+      if (!nextBrands.includes(selectedBrand)) {
+        setSelectedBrand('All');
+      }
+      setActiveIndex(0);
+      setActivePhotoIndex(0);
+      railRef.current?.scrollTo({ top: 0 });
+    },
+    [catalogProducts, selectedBrand]
+  );
+
+  const handleSelectBrand = useCallback((brand) => {
+    setSelectedBrand(brand);
+    setActiveIndex(0);
+    setActivePhotoIndex(0);
+    railRef.current?.scrollTo({ top: 0 });
+  }, []);
+
+  const handleResetFilters = useCallback(() => {
+    setSelectedCategory('All');
+    setSelectedBrand('All');
+    setActiveIndex(0);
+    setActivePhotoIndex(0);
+    railRef.current?.scrollTo({ top: 0 });
+  }, []);
+
   const railEntries = useMemo(
     () =>
-      looks
+      filteredLooks
         .map((look, lookIdx) => {
           const product =
             productLookup.get(look.productIds[0]) || getProductById(look.productIds[0]);
@@ -134,7 +190,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
           };
         })
         .filter(Boolean),
-    [looks, productLookup]
+    [filteredLooks, productLookup]
   );
 
   // Sync active look from right-side scroll menu position
@@ -186,7 +242,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     };
   }, []);
 
-  const activeLook = looks[activeIndex] || looks[0];
+  const activeLook = filteredLooks[safeActiveIndex] || filteredLooks[0] || null;
   const featuredProduct = activeLook
     ? productLookup.get(activeLook.productIds[0]) || getProductById(activeLook.productIds[0])
     : null;
@@ -229,10 +285,10 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        selectLook(activeIndex + 1);
+        selectLook(safeActiveIndex + 1);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        selectLook(activeIndex - 1);
+        selectLook(safeActiveIndex - 1);
       } else if (e.key === 'ArrowRight' && activeMediaSlides.length > 1) {
         e.preventDefault();
         handleNextPhoto();
@@ -241,7 +297,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         handlePrevPhoto();
       }
     },
-    [activeIndex, activeMediaSlides.length, selectLook, handleNextPhoto, handlePrevPhoto]
+    [safeActiveIndex, activeMediaSlides.length, selectLook, handleNextPhoto, handlePrevPhoto]
   );
 
   // Record a Collection showcase focus view when shopper lingers >= 2.5s on a watch
@@ -327,7 +383,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     navigate('/checkout');
   };
 
-  if (!activeLook) {
+  if (!looks.length) {
     if (catalogLoading) {
       return <CollectionSkeleton />;
     }
@@ -365,30 +421,50 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
           <div className="rlb-mgrid-head-row">
             <span className="rlb-mgrid-eyebrow">Collection</span>
             <span className="rlb-mgrid-count">
-              {mobileProducts.length} {mobileProducts.length === 1 ? 'timepiece' : 'timepieces'}
+              {filteredProducts.length} {filteredProducts.length === 1 ? 'piece' : 'pieces'}
             </span>
           </div>
-          <h1 className="rlb-mgrid-heading">Curated timepieces</h1>
+          <h1 className="rlb-mgrid-heading">Curated collection</h1>
           <div className="rlb-mgrid-rule" aria-hidden="true" />
         </header>
 
-        <div className="rlb-mgrid-filters" role="tablist" aria-label="Filter collection">
-          {mobileCategories.map((cat) => (
+        <div className="rlb-mgrid-filters" role="tablist" aria-label="Filter collection by category">
+          {filterCategories.map((cat) => (
             <button
               key={cat}
               type="button"
               role="tab"
               aria-selected={selectedCategory === cat}
               className={`rlb-mgrid-pill ${selectedCategory === cat ? 'is-active' : ''}`}
-              onClick={() => setSelectedCategory(cat)}
+              onClick={() => handleSelectCategory(cat)}
             >
               {cat}
             </button>
           ))}
         </div>
 
+        {filterBrands.length > 1 && (
+          <div className="rlb-mgrid-brand-row" role="tablist" aria-label="Filter collection by brand">
+            <span className="rlb-mgrid-brand-label">Brand</span>
+            <div className="rlb-mgrid-brand-pills">
+              {filterBrands.map((brand) => (
+                <button
+                  key={brand}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeBrand === brand}
+                  className={`rlb-mgrid-brand-pill ${activeBrand === brand ? 'is-active' : ''}`}
+                  onClick={() => handleSelectBrand(brand)}
+                >
+                  {brand === 'All' ? 'All brands' : brand}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="rlb-mgrid">
-          {mobileProducts.map((product, index) => {
+          {filteredProducts.map((product, index) => {
             const cartEntry = cartEntryByProductId.get(product.id);
             const qtyInCart = cartEntry?.quantity || 0;
             const photoCount = getProductImages(product, product.image).length;
@@ -500,6 +576,65 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
 
       {/* Clean Editorial Desktop Showcase (NO blurred watches behind) */}
       <div className="rlb-stage-shell">
+        <div className="rlb-pc-filters" role="region" aria-label="Filter collection">
+          <div className="rlb-pc-cat-row" role="tablist" aria-label="Filter by category">
+            {filterCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={selectedCategory === cat}
+                className={`rlb-pc-pill ${selectedCategory === cat ? 'is-active' : ''}`}
+                onClick={() => handleSelectCategory(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="rlb-pc-filter-controls">
+            {filterBrands.length > 1 && (
+              <label className="rlb-pc-brand-wrap">
+                <span className="rlb-pc-brand-label">Brand</span>
+                <select
+                  aria-label="Filter by brand"
+                  className="rlb-pc-brand-select"
+                  value={activeBrand}
+                  onChange={(e) => handleSelectBrand(e.target.value)}
+                >
+                  {filterBrands.map((brand) => (
+                    <option key={brand} value={brand}>
+                      {brand === 'All' ? 'All brands' : brand}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <span className="rlb-pc-count">
+              {filteredProducts.length} {filteredProducts.length === 1 ? 'piece' : 'pieces'}
+            </span>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="rlb-pc-reset-btn"
+                onClick={handleResetFilters}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!activeLook ? (
+          <div className="rlb-filter-empty">
+            <p>No pieces match the selected category and brand filters.</p>
+            <button type="button" className="rlb-pc-reset-btn" onClick={handleResetFilters}>
+              Show all pieces
+            </button>
+          </div>
+        ) : (
         <div className="rlb-showcase" aria-live="polite">
           {/* Left: Crisp Single Watch Frame + Multi-Photo Gallery */}
           <div className="rlb-gallery-col">
@@ -597,7 +732,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
               <div className="rlb-detail-eyebrow-row">
                 <span className="rlb-detail-category">{featuredProduct.category}</span>
                 <span className="rlb-detail-index">
-                  {String(activeIndex + 1).padStart(2, '0')} / {String(totalLooks).padStart(2, '0')}
+                  {String(safeActiveIndex + 1).padStart(2, '0')} / {String(totalLooks).padStart(2, '0')}
                 </span>
               </div>
 
@@ -693,6 +828,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
             </div>
           )}
         </div>
+        )}
 
         {cartError && (
           <div className="rlb-error-toast" role="alert">
@@ -712,7 +848,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
           {railEntries.map(({ look, lookIdx, product, photoCount }, idx) => {
             const cartEntry = cartEntryByProductId.get(product.id);
             const qtyInCart = cartEntry?.quantity || 0;
-            const isSelected = lookIdx === activeIndex;
+            const isSelected = lookIdx === safeActiveIndex;
             return (
               <article
                 key={`${look.id}-${product.id}`}

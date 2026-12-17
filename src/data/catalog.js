@@ -204,3 +204,50 @@ export function getDefaultVariant(product) {
   if (!product || !Array.isArray(product.variants)) return null;
   return product.variants.find((v) => v.available !== false) || product.variants[0] || null;
 }
+
+export function extractCategoryOptions(products = []) {
+  return [
+    'All',
+    ...Array.from(
+      new Set(
+        (Array.isArray(products) ? products : [])
+          .map((p) => String(p?.category || '').trim())
+          .filter(Boolean)
+      )
+    ),
+  ];
+}
+
+export function extractBrandOptions(products = [], selectedCategory = 'All') {
+  const scoped =
+    !selectedCategory || selectedCategory === 'All'
+      ? products
+      : (Array.isArray(products) ? products : []).filter(
+          (p) => String(p?.category || '').trim() === selectedCategory
+        );
+
+  const uniqueBrands = Array.from(
+    new Set(
+      (Array.isArray(scoped) ? scoped : [])
+        .map((p) => String(p?.brand || '').trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
+  return ['All', ...uniqueBrands];
+}
+
+export function filterCatalogProducts(
+  products = [],
+  { category = 'All', brand = 'All' } = {}
+) {
+  return (Array.isArray(products) ? products : []).filter((p) => {
+    if (category && category !== 'All' && String(p?.category || '').trim() !== category) {
+      return false;
+    }
+    if (brand && brand !== 'All' && String(p?.brand || '').trim() !== brand) {
+      return false;
+    }
+    return true;
+  });
+}
