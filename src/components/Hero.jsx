@@ -17,8 +17,8 @@ export function Hero() {
             <span>Store</span>
           </h1>
           <p className="editorial-text hero-editorial-copy">
-            Openworked mechanical chronographs in 316L steel, titanium, and 18K gold PVD — backed by
-            our 2-year mechanical warranty.
+            Precision on the wrist, presence in the room — curated timepieces, signature
+            fragrances, and statement pieces chosen to endure.
           </p>
           <div className="hero-actions">
             <button
