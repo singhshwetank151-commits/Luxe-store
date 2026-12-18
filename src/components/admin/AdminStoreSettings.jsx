@@ -353,10 +353,10 @@ export function AdminStoreSettings({
             action: 'sync_category_products',
             categoryId: category.id,
             offset,
-            limit: 10,
+            limit: 4,
           },
         }),
-        45000
+        90000
       );
 
       if (error || !data?.ok) {

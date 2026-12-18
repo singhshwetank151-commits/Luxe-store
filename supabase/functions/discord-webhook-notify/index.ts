@@ -13,7 +13,8 @@ const DEFAULT_ALLOWED_ORIGINS = [
   'http://127.0.0.1:5173',
 ];
 const MAX_REQUEST_BYTES = 16384;
-const DISCORD_TIMEOUT_MS = 12000;
+const DISCORD_TIMEOUT_MS = 22000;
+const MAX_DISCORD_VIDEO_UPLOAD_BYTES = Math.floor(9.5 * 1024 * 1024);
 const STOREFRONT_BASE_URL = 'https://luxestore.rz.pe';
 const DISCORD_WEBHOOK_HOSTS = new Set([
   'discord.com',
@@ -145,19 +146,23 @@ function sleep(ms: number): Promise<void> {
 
 async function postToDiscordWebhook(
   webhookUrl: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown> | FormData,
+  timeoutMs = DISCORD_TIMEOUT_MS
 ): Promise<{ ok: boolean; status: number; error: string | null }> {
   const endpoint = `${webhookUrl.replace(/\/+$/, '')}?wait=true`;
+  const isMultipart = payload instanceof FormData;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetchWithTimeout(
       endpoint,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-      DISCORD_TIMEOUT_MS
+      isMultipart
+        ? { method: 'POST', body: payload }
+        : {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          },
+      timeoutMs
     );
 
     if (res.ok) {
@@ -191,40 +196,71 @@ async function postToDiscordWebhook(
   return { ok: false, status: 429, error: 'Discord rate limit exceeded; retry shortly.' };
 }
 
+function getVideoFilename(videoUrl: string, contentType: string): string {
+  const lower = videoUrl.toLowerCase();
+  if (contentType.includes('webm') || lower.includes('.webm')) return 'showcase.webm';
+  if (contentType.includes('quicktime') || lower.includes('.mov')) return 'showcase.mov';
+  return 'showcase.mp4';
+}
+
+async function dispatchVideoAttachmentOrLink(
+  webhookUrl: string,
+  videoUrl: string
+): Promise<{ ok: boolean; status: number; error: string | null }> {
+  try {
+    const vidRes = await fetchWithTimeout(videoUrl, { method: 'GET' }, 18000);
+    if (vidRes.ok) {
+      const declaredLen = Number(vidRes.headers.get('content-length') || 0);
+      const contentType = (vidRes.headers.get('content-type') || 'video/mp4').split(';')[0].trim();
+      if (!Number.isFinite(declaredLen) || declaredLen <= MAX_DISCORD_VIDEO_UPLOAD_BYTES) {
+        const bytes = new Uint8Array(await vidRes.arrayBuffer());
+        if (bytes.byteLength > 0 && bytes.byteLength <= MAX_DISCORD_VIDEO_UPLOAD_BYTES) {
+          const form = new FormData();
+          form.append('payload_json', JSON.stringify({ username: 'Luxe Store' }));
+          form.append(
+            'files[0]',
+            new Blob([bytes], { type: contentType || 'video/mp4' }),
+            getVideoFilename(videoUrl, contentType)
+          );
+          const uploadRes = await postToDiscordWebhook(webhookUrl, form, 28000);
+          if (uploadRes.ok) return uploadRes;
+        }
+      } else {
+        await vidRes.body?.cancel?.();
+      }
+    }
+  } catch {
+    // Fallback cleanly to direct video URL below
+  }
+
+  return await postToDiscordWebhook(webhookUrl, {
+    username: 'Luxe Store',
+    content: videoUrl,
+  });
+}
+
 async function buildAndDispatchProductEmbed(
   adminClient: ReturnType<typeof createClient>,
   productId: string,
   webhookUrl: string,
   fallbackCategoryName: string
 ): Promise<{ ok: boolean; status: number; error: string | null; categoryName: string }> {
-  const [{ data: prod, error: prodErr }, { data: invRow }, { data: imageRows }, { data: specRows }] =
-    await Promise.all([
-      adminClient
-        .from('products')
-        .select(
-          'id, name, slug, sku, brand, category_id, selling_price, original_price, short_description, full_description, main_image_url, video_url, status, categories(id, name, slug)'
-        )
-        .eq('id', productId)
-        .maybeSingle(),
-      adminClient
-        .from('inventory')
-        .select('available_quantity')
-        .eq('product_id', productId)
-        .maybeSingle(),
-      adminClient
-        .from('product_images')
-        .select('image_url, display_order, is_primary')
-        .eq('product_id', productId)
-        .order('is_primary', { ascending: false })
-        .order('display_order', { ascending: true })
-        .limit(5),
-      adminClient
-        .from('product_specifications')
-        .select('spec_key, spec_value, display_order')
-        .eq('product_id', productId)
-        .order('display_order', { ascending: true })
-        .limit(16),
-    ]);
+  const [{ data: prod, error: prodErr }, { data: imageRows }] = await Promise.all([
+    adminClient
+      .from('products')
+      .select(
+        'id, name, slug, sku, brand, category_id, selling_price, original_price, short_description, full_description, main_image_url, video_url, status, categories(id, name, slug)'
+      )
+      .eq('id', productId)
+      .maybeSingle(),
+    adminClient
+      .from('product_images')
+      .select('image_url, display_order, is_primary')
+      .eq('product_id', productId)
+      .order('is_primary', { ascending: false })
+      .order('display_order', { ascending: true })
+      .limit(20),
+  ]);
 
   if (prodErr || !prod) {
     return { ok: false, status: 404, error: 'Product not found.', categoryName: fallbackCategoryName };
@@ -232,13 +268,20 @@ async function buildAndDispatchProductEmbed(
 
   const catObj = Array.isArray(prod.categories) ? prod.categories[0] : prod.categories;
   const categoryName = sanitizeText(catObj?.name || fallbackCategoryName || 'Collection', 64) || 'Collection';
+  const brandName = sanitizeText(prod.brand || 'Luxe Store', 60) || 'Luxe Store';
+  const productUrl = `${STOREFRONT_BASE_URL}/product/${encodeURIComponent(String(prod.slug || prod.id))}`;
 
   const sellingPrice = Number(prod.selling_price || 0);
   const originalPrice = prod.original_price != null ? Number(prod.original_price) : null;
-  const priceText =
+  const priceLine =
     originalPrice && originalPrice > sellingPrice
-      ? `**${formatInr(sellingPrice)}** ~~${formatInr(originalPrice)}~~`
+      ? `**${formatInr(sellingPrice)}**  ~~${formatInr(originalPrice)}~~`
       : `**${formatInr(sellingPrice)}**`;
+
+  const subtitle =
+    sanitizeText(prod.short_description, 160) ||
+    sanitizeText(String(prod.full_description || '').split('\n')[0], 160);
+  const minimalDesc = [priceLine, subtitle].filter(Boolean).join('\n');
 
   const galleryUrls = [
     prod.main_image_url,
@@ -247,70 +290,64 @@ async function buildAndDispatchProductEmbed(
     .filter((u): u is string => isSafeHttpsAssetUrl(u))
     .filter((u, idx, arr) => arr.indexOf(u) === idx);
 
-  const primaryImage = galleryUrls[0] || null;
-  const secondaryThumb = galleryUrls[1] || null;
+  const primaryGroup = galleryUrls.slice(0, 4);
+  const mainEmbed: Record<string, unknown> = {
+    author: { name: `${brandName} · ${categoryName}` },
+    title: sanitizeText(prod.name, 200),
+    url: productUrl,
+    description: minimalDesc,
+    color: 0x7a0914,
+  };
+  if (primaryGroup[0]) {
+    mainEmbed.image = { url: primaryGroup[0] };
+  }
 
-  const shortDesc = sanitizeText(prod.short_description, 200);
-  const fullDesc = sanitizeMultilineText(prod.full_description, 1700);
-  const combinedDesc = [shortDesc ? `**${shortDesc}**` : '', fullDesc]
-    .filter(Boolean)
-    .join('\n\n')
-    .slice(0, 2000);
-
-  const specText = (specRows || [])
-    .map((s: { spec_key?: string; spec_value?: string }) => {
-      const k = sanitizeText(s.spec_key, 60);
-      const v = sanitizeText(s.spec_value, 180);
-      return k && v ? `• **${k}:** ${v}` : k || v;
-    })
-    .filter(Boolean)
-    .join('\n')
-    .slice(0, 1000);
-
-  const stockQty = Number(invRow?.available_quantity ?? 0);
-  const fields: Array<{ name: string; value: string; inline?: boolean }> = [
-    { name: 'Price', value: priceText, inline: true },
-    { name: 'Brand', value: sanitizeText(prod.brand || 'Luxe Store', 60) || 'Luxe Store', inline: true },
-    { name: 'Category', value: categoryName, inline: true },
-    { name: 'SKU', value: sanitizeText(prod.sku, 40) || '—', inline: true },
-    {
-      name: 'Availability',
-      value: stockQty > 0 ? `${stockQty} in stock` : 'Made to order / Limited',
-      inline: true,
-    },
+  // Additional companion embeds sharing exact same URL group up to 4 photos into one minimal card grid
+  const primaryEmbeds: Array<Record<string, unknown>> = [
+    mainEmbed,
+    ...primaryGroup.slice(1).map((imgUrl) => ({
+      url: productUrl,
+      image: { url: imgUrl },
+    })),
   ];
 
-  if (prod.status && prod.status !== 'active') {
-    fields.push({ name: 'Status', value: 'Draft / Preview', inline: true });
-  }
-  if (specText) {
-    fields.push({ name: 'Specifications', value: specText, inline: false });
-  }
-  if (isSafeHttpsAssetUrl(prod.video_url)) {
-    fields.push({
-      name: 'Showcase Video',
-      value: `[Watch Video](${String(prod.video_url).trim()})`,
-      inline: false,
-    });
-  }
-
-  const embed: Record<string, unknown> = {
-    title: sanitizeText(prod.name, 200),
-    url: `${STOREFRONT_BASE_URL}/product/${encodeURIComponent(String(prod.slug || prod.id))}`,
-    color: 0x7a0914,
-    fields,
-    footer: { text: `Luxe Store · ${categoryName}` },
-    timestamp: new Date().toISOString(),
-  };
-  if (combinedDesc) embed.description = combinedDesc;
-  if (primaryImage) embed.image = { url: primaryImage };
-  if (secondaryThumb) embed.thumbnail = { url: secondaryThumb };
-
-  const result = await postToDiscordWebhook(webhookUrl, {
-    username: 'Luxe Store Catalog',
-    embeds: [embed],
+  const firstRes = await postToDiscordWebhook(webhookUrl, {
+    username: 'Luxe Store',
+    embeds: primaryEmbeds,
   });
-  return { ...result, categoryName };
+  if (!firstRes.ok) {
+    return { ...firstRes, categoryName };
+  }
+
+  // Post any remaining gallery photos (5..20) cleanly in 4-photo minimal mosaic chunks
+  const remainingPhotos = galleryUrls.slice(4);
+  for (let i = 0; i < remainingPhotos.length; i += 4) {
+    await sleep(650);
+    const chunk = remainingPhotos.slice(i, i + 4);
+    const groupUrl = `${productUrl}#gallery-${Math.floor(i / 4) + 2}`;
+    const galleryRes = await postToDiscordWebhook(webhookUrl, {
+      username: 'Luxe Store',
+      embeds: chunk.map((imgUrl) => ({
+        url: groupUrl,
+        color: 0x7a0914,
+        image: { url: imgUrl },
+      })),
+    });
+    if (!galleryRes.ok) {
+      return { ...galleryRes, categoryName };
+    }
+  }
+
+  // Attach/post showcase video if present
+  if (isSafeHttpsAssetUrl(prod.video_url)) {
+    await sleep(650);
+    const vidResult = await dispatchVideoAttachmentOrLink(webhookUrl, String(prod.video_url).trim());
+    if (!vidResult.ok) {
+      return { ...vidResult, categoryName };
+    }
+  }
+
+  return { ok: true, status: firstRes.status, error: null, categoryName };
 }
 
 Deno.serve(async (req: Request) => {
