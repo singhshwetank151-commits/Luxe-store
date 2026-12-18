@@ -183,7 +183,8 @@ function getVideoFilename(videoUrl: string, contentType: string): string {
 
 async function dispatchVideoAttachmentOrLink(
   webhookUrl: string,
-  videoUrl: string
+  videoUrl: string,
+  productUrl: string
 ): Promise<{ ok: boolean; status: number; error: string | null }> {
   try {
     const vidRes = await fetchWithTimeout(videoUrl, { method: 'GET' }, 18000);
@@ -208,12 +209,17 @@ async function dispatchVideoAttachmentOrLink(
       }
     }
   } catch {
-    // Fallback cleanly to direct video URL below
+    // Fallback cleanly to masked video embed below
   }
 
   return await postToDiscordWebhook(webhookUrl, {
     username: 'Luxe Store',
-    content: videoUrl,
+    embeds: [
+      {
+        color: 0x7a0914,
+        description: `[**__Watch Full Showcase Video →__**](${videoUrl})  •  [**__View on Store__**](${productUrl})`,
+      },
+    ],
   });
 }
 
@@ -253,13 +259,16 @@ async function buildAndDispatchProductEmbed(
   const originalPrice = prod.original_price != null ? Number(prod.original_price) : null;
   const priceLine =
     originalPrice && originalPrice > sellingPrice
-      ? `**${formatInr(sellingPrice)}**  ~~${formatInr(originalPrice)}~~`
-      : `**${formatInr(sellingPrice)}**`;
+      ? `**__Price__** : **${formatInr(sellingPrice)}**  ~~${formatInr(originalPrice)}~~`
+      : `**__Price__** : **${formatInr(sellingPrice)}**`;
 
+  const metaLine = `**__Brand__** : **${brandName}**  •  **__Category__** : ${categoryName}`;
   const subtitle =
-    sanitizeText(prod.short_description, 160) ||
-    sanitizeText(String(prod.full_description || '').split('\n')[0], 160);
-  const minimalDesc = [priceLine, subtitle].filter(Boolean).join('\n');
+    sanitizeText(prod.short_description, 170) ||
+    sanitizeText(String(prod.full_description || '').split('\n')[0], 170);
+  const subtitleBlock = subtitle ? `\n\n> *${subtitle}*` : '';
+  const ctaLine = `\n\n[**__View Product & Order →__**](${productUrl})`;
+  const minimalDesc = `${priceLine}\n${metaLine}${subtitleBlock}${ctaLine}`;
 
   const galleryUrls = [
     prod.main_image_url,
@@ -270,11 +279,12 @@ async function buildAndDispatchProductEmbed(
 
   const primaryGroup = galleryUrls.slice(0, 4);
   const mainEmbed: Record<string, unknown> = {
-    author: { name: `${brandName} · ${categoryName}` },
+    author: { name: `LUXE STORE  •  ${categoryName.toUpperCase()}` },
     title: sanitizeText(prod.name, 200),
     url: productUrl,
     description: minimalDesc,
     color: 0x7a0914,
+    footer: { text: 'Luxe Store · Curated Luxury' },
   };
   if (primaryGroup[0]) {
     mainEmbed.image = { url: primaryGroup[0] };
@@ -319,7 +329,11 @@ async function buildAndDispatchProductEmbed(
   // Attach/post showcase video if present
   if (isSafeHttpsAssetUrl(prod.video_url)) {
     await sleep(650);
-    const vidResult = await dispatchVideoAttachmentOrLink(webhookUrl, String(prod.video_url).trim());
+    const vidResult = await dispatchVideoAttachmentOrLink(
+      webhookUrl,
+      String(prod.video_url).trim(),
+      productUrl
+    );
     if (!vidResult.ok) {
       return { ...vidResult, categoryName };
     }
