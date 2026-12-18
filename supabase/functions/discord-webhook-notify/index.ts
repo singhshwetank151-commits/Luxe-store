@@ -75,28 +75,6 @@ function sanitizeText(value: unknown, maxLen: number): string {
   return out.replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
-function sanitizeMultilineText(value: unknown, maxLen: number): string {
-  const input = String(value ?? '').replace(/\r\n?/g, '\n');
-  let out = '';
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i);
-    if (code === 0x0a) {
-      out += '\n';
-    } else if (code <= 0x1f || code === 0x7f || code === 60 || code === 62) {
-      out += ' ';
-    } else {
-      out += input[i];
-    }
-  }
-  return out
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-    .slice(0, maxLen);
-}
-
 function isSafeHttpsAssetUrl(rawUrl: unknown): boolean {
   const clean = String(rawUrl || '').trim();
   if (!clean || clean.length > 500) return false;
