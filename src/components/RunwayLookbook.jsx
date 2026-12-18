@@ -444,22 +444,31 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         </div>
 
         {filterBrands.length > 1 && (
-          <div className="rlb-mgrid-brand-row" role="tablist" aria-label="Filter collection by brand">
-            <span className="rlb-mgrid-brand-label">Brand</span>
-            <div className="rlb-mgrid-brand-pills">
-              {filterBrands.map((brand) => (
-                <button
-                  key={brand}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeBrand === brand}
-                  className={`rlb-mgrid-brand-pill ${activeBrand === brand ? 'is-active' : ''}`}
-                  onClick={() => handleSelectBrand(brand)}
-                >
-                  {brand === 'All' ? 'All brands' : brand}
-                </button>
-              ))}
-            </div>
+          <div className="rlb-mgrid-brand-row">
+            <label className="rlb-mgrid-brand-wrap">
+              <span className="rlb-mgrid-brand-label">Brand</span>
+              <select
+                aria-label="Filter collection by brand"
+                className="rlb-mgrid-brand-select"
+                value={activeBrand}
+                onChange={(e) => handleSelectBrand(e.target.value)}
+              >
+                {filterBrands.map((brand) => (
+                  <option key={brand} value={brand}>
+                    {brand === 'All' ? 'All brands' : brand}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="rlb-pc-reset-btn"
+                onClick={handleResetFilters}
+              >
+                Reset
+              </button>
+            )}
           </div>
         )}
 
