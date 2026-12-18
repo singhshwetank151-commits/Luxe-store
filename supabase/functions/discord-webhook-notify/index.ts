@@ -139,36 +139,178 @@ async function fetchWithTimeout(
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function postToDiscordWebhook(
   webhookUrl: string,
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; status: number; error: string | null }> {
   const endpoint = `${webhookUrl.replace(/\/+$/, '')}?wait=true`;
-  const res = await fetchWithTimeout(
-    endpoint,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    },
-    DISCORD_TIMEOUT_MS
-  );
 
-  if (res.ok) {
-    return { ok: true, status: res.status, error: null };
-  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      DISCORD_TIMEOUT_MS
+    );
 
-  let detail = `Discord returned HTTP ${res.status}.`;
-  try {
-    const errText = await res.text();
-    const parsed = JSON.parse(errText) as { message?: string };
-    if (parsed?.message) {
-      detail = `Discord rejected webhook (${res.status}): ${sanitizeText(parsed.message, 160)}`;
+    if (res.ok) {
+      return { ok: true, status: res.status, error: null };
     }
-  } catch {
-    // Ignore parse error
+
+    let errText = '';
+    let parsed: { message?: string; retry_after?: number } | null = null;
+    try {
+      errText = await res.text();
+      parsed = JSON.parse(errText) as { message?: string; retry_after?: number };
+    } catch {
+      parsed = null;
+    }
+
+    if (res.status === 429 && attempt < 2) {
+      const headerRetrySec = Number(res.headers.get('Retry-After') || 0);
+      const bodyRetrySec = Number(parsed?.retry_after || 0);
+      const rawSec = bodyRetrySec > 0 ? bodyRetrySec : headerRetrySec;
+      const waitMs = Math.min(10000, Math.max(1200, Math.ceil(rawSec * 1000) + 250));
+      await sleep(waitMs);
+      continue;
+    }
+
+    const detail = parsed?.message
+      ? `Discord rejected webhook (${res.status}): ${sanitizeText(parsed.message, 160)}`
+      : `Discord returned HTTP ${res.status}.`;
+    return { ok: false, status: res.status, error: detail };
   }
-  return { ok: false, status: res.status, error: detail };
+
+  return { ok: false, status: 429, error: 'Discord rate limit exceeded; retry shortly.' };
+}
+
+async function buildAndDispatchProductEmbed(
+  adminClient: ReturnType<typeof createClient>,
+  productId: string,
+  webhookUrl: string,
+  fallbackCategoryName: string
+): Promise<{ ok: boolean; status: number; error: string | null; categoryName: string }> {
+  const [{ data: prod, error: prodErr }, { data: invRow }, { data: imageRows }, { data: specRows }] =
+    await Promise.all([
+      adminClient
+        .from('products')
+        .select(
+          'id, name, slug, sku, brand, category_id, selling_price, original_price, short_description, full_description, main_image_url, video_url, status, categories(id, name, slug)'
+        )
+        .eq('id', productId)
+        .maybeSingle(),
+      adminClient
+        .from('inventory')
+        .select('available_quantity')
+        .eq('product_id', productId)
+        .maybeSingle(),
+      adminClient
+        .from('product_images')
+        .select('image_url, display_order, is_primary')
+        .eq('product_id', productId)
+        .order('is_primary', { ascending: false })
+        .order('display_order', { ascending: true })
+        .limit(5),
+      adminClient
+        .from('product_specifications')
+        .select('spec_key, spec_value, display_order')
+        .eq('product_id', productId)
+        .order('display_order', { ascending: true })
+        .limit(16),
+    ]);
+
+  if (prodErr || !prod) {
+    return { ok: false, status: 404, error: 'Product not found.', categoryName: fallbackCategoryName };
+  }
+
+  const catObj = Array.isArray(prod.categories) ? prod.categories[0] : prod.categories;
+  const categoryName = sanitizeText(catObj?.name || fallbackCategoryName || 'Collection', 64) || 'Collection';
+
+  const sellingPrice = Number(prod.selling_price || 0);
+  const originalPrice = prod.original_price != null ? Number(prod.original_price) : null;
+  const priceText =
+    originalPrice && originalPrice > sellingPrice
+      ? `**${formatInr(sellingPrice)}** ~~${formatInr(originalPrice)}~~`
+      : `**${formatInr(sellingPrice)}**`;
+
+  const galleryUrls = [
+    prod.main_image_url,
+    ...(imageRows || []).map((r: { image_url?: string }) => r.image_url),
+  ]
+    .filter((u): u is string => isSafeHttpsAssetUrl(u))
+    .filter((u, idx, arr) => arr.indexOf(u) === idx);
+
+  const primaryImage = galleryUrls[0] || null;
+  const secondaryThumb = galleryUrls[1] || null;
+
+  const shortDesc = sanitizeText(prod.short_description, 200);
+  const fullDesc = sanitizeMultilineText(prod.full_description, 1700);
+  const combinedDesc = [shortDesc ? `**${shortDesc}**` : '', fullDesc]
+    .filter(Boolean)
+    .join('\n\n')
+    .slice(0, 2000);
+
+  const specText = (specRows || [])
+    .map((s: { spec_key?: string; spec_value?: string }) => {
+      const k = sanitizeText(s.spec_key, 60);
+      const v = sanitizeText(s.spec_value, 180);
+      return k && v ? `• **${k}:** ${v}` : k || v;
+    })
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 1000);
+
+  const stockQty = Number(invRow?.available_quantity ?? 0);
+  const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+    { name: 'Price', value: priceText, inline: true },
+    { name: 'Brand', value: sanitizeText(prod.brand || 'Luxe Store', 60) || 'Luxe Store', inline: true },
+    { name: 'Category', value: categoryName, inline: true },
+    { name: 'SKU', value: sanitizeText(prod.sku, 40) || '—', inline: true },
+    {
+      name: 'Availability',
+      value: stockQty > 0 ? `${stockQty} in stock` : 'Made to order / Limited',
+      inline: true,
+    },
+  ];
+
+  if (prod.status && prod.status !== 'active') {
+    fields.push({ name: 'Status', value: 'Draft / Preview', inline: true });
+  }
+  if (specText) {
+    fields.push({ name: 'Specifications', value: specText, inline: false });
+  }
+  if (isSafeHttpsAssetUrl(prod.video_url)) {
+    fields.push({
+      name: 'Showcase Video',
+      value: `[Watch Video](${String(prod.video_url).trim()})`,
+      inline: false,
+    });
+  }
+
+  const embed: Record<string, unknown> = {
+    title: sanitizeText(prod.name, 200),
+    url: `${STOREFRONT_BASE_URL}/product/${encodeURIComponent(String(prod.slug || prod.id))}`,
+    color: 0x7a0914,
+    fields,
+    footer: { text: `Luxe Store · ${categoryName}` },
+    timestamp: new Date().toISOString(),
+  };
+  if (combinedDesc) embed.description = combinedDesc;
+  if (primaryImage) embed.image = { url: primaryImage };
+  if (secondaryThumb) embed.thumbnail = { url: secondaryThumb };
+
+  const result = await postToDiscordWebhook(webhookUrl, {
+    username: 'Luxe Store Catalog',
+    embeds: [embed],
+  });
+  return { ...result, categoryName };
 }
 
 Deno.serve(async (req: Request) => {
@@ -334,39 +476,15 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ ok: false, error: 'productId is required.' }, 400, corsHeaders);
       }
 
-      const [{ data: prod, error: prodErr }, { data: invRow }, { data: imageRows }, { data: specRows }] =
-        await Promise.all([
-          adminClient
-            .from('products')
-            .select(
-              'id, name, slug, sku, brand, category_id, selling_price, original_price, short_description, full_description, main_image_url, video_url, status, categories(id, name, slug)'
-            )
-            .eq('id', productId)
-            .maybeSingle(),
-          adminClient
-            .from('inventory')
-            .select('available_quantity')
-            .eq('product_id', productId)
-            .maybeSingle(),
-          adminClient
-            .from('product_images')
-            .select('image_url, display_order, is_primary')
-            .eq('product_id', productId)
-            .order('is_primary', { ascending: false })
-            .order('display_order', { ascending: true })
-            .limit(5),
-          adminClient
-            .from('product_specifications')
-            .select('spec_key, spec_value, display_order')
-            .eq('product_id', productId)
-            .order('display_order', { ascending: true })
-            .limit(16),
-        ]);
+      const { data: prod, error: prodErr } = await adminClient
+        .from('products')
+        .select('id, category_id, categories(name)')
+        .eq('id', productId)
+        .maybeSingle();
 
       if (prodErr || !prod) {
         return jsonResponse({ ok: false, error: 'Product not found.' }, 404, corsHeaders);
       }
-
       if (!prod.category_id) {
         return jsonResponse(
           { ok: true, skipped: true, reason: 'Product has no category assigned.' },
@@ -397,83 +515,12 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const sellingPrice = Number(prod.selling_price || 0);
-      const originalPrice = prod.original_price != null ? Number(prod.original_price) : null;
-      const priceText =
-        originalPrice && originalPrice > sellingPrice
-          ? `**${formatInr(sellingPrice)}** ~~${formatInr(originalPrice)}~~`
-          : `**${formatInr(sellingPrice)}**`;
-
-      const galleryUrls = [
-        prod.main_image_url,
-        ...(imageRows || []).map((r: { image_url?: string }) => r.image_url),
-      ]
-        .filter((u): u is string => isSafeHttpsAssetUrl(u))
-        .filter((u, idx, arr) => arr.indexOf(u) === idx);
-
-      const primaryImage = galleryUrls[0] || null;
-      const secondaryThumb = galleryUrls[1] || null;
-
-      const shortDesc = sanitizeText(prod.short_description, 200);
-      const fullDesc = sanitizeMultilineText(prod.full_description, 1700);
-      const combinedDesc = [shortDesc ? `**${shortDesc}**` : '', fullDesc]
-        .filter(Boolean)
-        .join('\n\n')
-        .slice(0, 2000);
-
-      const specText = (specRows || [])
-        .map((s: { spec_key?: string; spec_value?: string }) => {
-          const k = sanitizeText(s.spec_key, 60);
-          const v = sanitizeText(s.spec_value, 180);
-          return k && v ? `• **${k}:** ${v}` : k || v;
-        })
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, 1000);
-
-      const stockQty = Number(invRow?.available_quantity ?? 0);
-      const fields: Array<{ name: string; value: string; inline?: boolean }> = [
-        { name: 'Price', value: priceText, inline: true },
-        { name: 'Brand', value: sanitizeText(prod.brand || 'Luxe Store', 60) || 'Luxe Store', inline: true },
-        { name: 'Category', value: categoryName, inline: true },
-        { name: 'SKU', value: sanitizeText(prod.sku, 40) || '—', inline: true },
-        {
-          name: 'Availability',
-          value: stockQty > 0 ? `${stockQty} in stock` : 'Made to order / Limited',
-          inline: true,
-        },
-      ];
-
-      if (prod.status && prod.status !== 'active') {
-        fields.push({ name: 'Status', value: 'Draft / Preview', inline: true });
-      }
-      if (specText) {
-        fields.push({ name: 'Specifications', value: specText, inline: false });
-      }
-      if (isSafeHttpsAssetUrl(prod.video_url)) {
-        fields.push({
-          name: 'Showcase Video',
-          value: `[Watch Video](${String(prod.video_url).trim()})`,
-          inline: false,
-        });
-      }
-
-      const embed: Record<string, unknown> = {
-        title: sanitizeText(prod.name, 200),
-        url: `${STOREFRONT_BASE_URL}/product/${encodeURIComponent(String(prod.slug || prod.id))}`,
-        color: 0x7a0914,
-        fields,
-        footer: { text: `Luxe Store · ${categoryName}` },
-        timestamp: new Date().toISOString(),
-      };
-      if (combinedDesc) embed.description = combinedDesc;
-      if (primaryImage) embed.image = { url: primaryImage };
-      if (secondaryThumb) embed.thumbnail = { url: secondaryThumb };
-
-      const result = await postToDiscordWebhook(webhookRow.webhook_url, {
-        username: 'Luxe Store Catalog',
-        embeds: [embed],
-      });
+      const result = await buildAndDispatchProductEmbed(
+        adminClient,
+        productId,
+        webhookRow.webhook_url,
+        categoryName
+      );
 
       await adminClient
         .from('category_discord_webhooks')
@@ -497,7 +544,112 @@ Deno.serve(async (req: Request) => {
           ok: true,
           sent: true,
           status: result.status,
-          categoryName,
+          categoryName: result.categoryName,
+        },
+        200,
+        corsHeaders
+      );
+    }
+
+    if (action === 'sync_category_products') {
+      const categoryId = sanitizeText(body.categoryId, 64);
+      if (!categoryId) {
+        return jsonResponse({ ok: false, error: 'categoryId is required.' }, 400, corsHeaders);
+      }
+
+      const rawOffset = Number(body.offset ?? 0);
+      const rawLimit = Number(body.limit ?? 10);
+      const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+      const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 12 ? rawLimit : 10;
+
+      const [{ data: categoryRow }, { data: webhookRow }] = await Promise.all([
+        adminClient.from('categories').select('id, name, slug').eq('id', categoryId).maybeSingle(),
+        adminClient
+          .from('category_discord_webhooks')
+          .select('category_id, webhook_url, is_enabled')
+          .eq('category_id', categoryId)
+          .maybeSingle(),
+      ]);
+
+      if (!categoryRow) {
+        return jsonResponse({ ok: false, error: 'Category not found.' }, 404, corsHeaders);
+      }
+      if (!webhookRow?.webhook_url || !isValidDiscordWebhookUrl(webhookRow.webhook_url)) {
+        return jsonResponse(
+          {
+            ok: true,
+            skipped: true,
+            categoryName: categoryRow.name,
+            sentCount: 0,
+            failedCount: 0,
+            total: 0,
+            nextOffset: 0,
+            hasMore: false,
+            reason: `No valid Discord webhook saved for ${categoryRow.name}.`,
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      const { data: prodRows, count, error: listErr } = await adminClient
+        .from('products')
+        .select('id', { count: 'exact' })
+        .eq('category_id', categoryId)
+        .eq('status', 'active')
+        .order('created_at', { ascending: true })
+        .range(offset, offset + limit - 1);
+
+      if (listErr) {
+        throw new Error(`Could not list products for ${categoryRow.name}: ${listErr.message}`);
+      }
+
+      const total = count ?? 0;
+      const rows = prodRows || [];
+      let sentCount = 0;
+      let failedCount = 0;
+      let lastStatus = 200;
+      let lastError: string | null = null;
+
+      for (let i = 0; i < rows.length; i++) {
+        if (i > 0) await sleep(850);
+        const dispatch = await buildAndDispatchProductEmbed(
+          adminClient,
+          rows[i].id,
+          webhookRow.webhook_url,
+          categoryRow.name
+        );
+        lastStatus = dispatch.status;
+        if (dispatch.ok) {
+          sentCount++;
+        } else {
+          failedCount++;
+          lastError = dispatch.error;
+        }
+      }
+
+      if (rows.length > 0) {
+        await adminClient
+          .from('category_discord_webhooks')
+          .update({
+            last_sent_at: new Date().toISOString(),
+            last_status: lastStatus,
+            last_error: lastError,
+          })
+          .eq('category_id', categoryId);
+      }
+
+      const nextOffset = offset + rows.length;
+      return jsonResponse(
+        {
+          ok: true,
+          categoryName: categoryRow.name,
+          sentCount,
+          failedCount,
+          total,
+          nextOffset,
+          hasMore: nextOffset < total,
+          lastError,
         },
         200,
         corsHeaders

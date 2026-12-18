@@ -62,6 +62,7 @@ export function AdminStoreSettings({
     buildInitialWebhookDrafts(categories, discordWebhooks)
   );
   const [busyWebhookKey, setBusyWebhookKey] = useState('');
+  const [syncProgress, setSyncProgress] = useState('');
   const fileRef = useRef(null);
 
   useEffect(() => {
@@ -338,6 +339,126 @@ export function AdminStoreSettings({
     }
   };
 
+  const syncCategoryBatches = async (category) => {
+    let offset = 0;
+    let totalSent = 0;
+    let totalFailed = 0;
+    let totalItems = 0;
+    let lastErr = null;
+
+    while (true) {
+      const { data, error } = await withNetworkGuard(
+        supabase.functions.invoke('discord-webhook-notify', {
+          body: {
+            action: 'sync_category_products',
+            categoryId: category.id,
+            offset,
+            limit: 10,
+          },
+        }),
+        45000
+      );
+
+      if (error || !data?.ok) {
+        let msg = data?.error || error?.message || `Failed syncing ${category.name}.`;
+        try {
+          if (error?.context && typeof error.context.json === 'function') {
+            const errJson = await error.context.json();
+            if (errJson?.error) msg = errJson.error;
+          }
+        } catch {
+          // Keep fallback message
+        }
+        throw new Error(msg);
+      }
+
+      if (data.skipped) break;
+      totalItems = data.total ?? totalItems;
+      totalSent += Number(data.sentCount || 0);
+      totalFailed += Number(data.failedCount || 0);
+      if (data.lastError) lastErr = data.lastError;
+      setSyncProgress(
+        `Uploading ${category.name}: ${Math.min(data.nextOffset || totalSent, totalItems)} / ${totalItems}`
+      );
+      if (!data.hasMore) break;
+      offset = data.nextOffset;
+    }
+
+    return { sentCount: totalSent, failedCount: totalFailed, total: totalItems, lastError: lastErr };
+  };
+
+  const handleSyncCategory = async (category) => {
+    if (!supabase || busyWebhookKey) return;
+    setBusyWebhookKey(`sync:${category.id}`);
+    setSyncProgress(`Starting ${category.name}...`);
+    try {
+      const res = await syncCategoryBatches(category);
+      if (res.total === 0) {
+        setFeedback({ type: 'success', text: `No active products in ${category.name} to post.` });
+      } else {
+        setFeedback({
+          type: res.failedCount > 0 ? 'error' : 'success',
+          text: `Posted ${res.sentCount} of ${res.total} ${category.name} items to Discord.${
+            res.failedCount > 0 && res.lastError ? ` (${res.lastError})` : ''
+          }`,
+        });
+      }
+      onUpdated();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : `Failed syncing ${category.name}.`,
+      });
+    } finally {
+      setBusyWebhookKey('');
+      setSyncProgress('');
+    }
+  };
+
+  const handleSyncAllCategories = async () => {
+    if (!supabase || busyWebhookKey) return;
+    const connected = categories.filter((c) => {
+      const d = webhookDrafts[c.id];
+      return d?.savedUrl && d?.savedEnabled !== false;
+    });
+    if (connected.length === 0) {
+      setFeedback({
+        type: 'error',
+        text: 'Save and enable at least one category Discord webhook before syncing all items.',
+      });
+      return;
+    }
+
+    setBusyWebhookKey('sync-all');
+    let grandSent = 0;
+    let grandFailed = 0;
+    let firstErr = '';
+    try {
+      for (const cat of connected) {
+        setSyncProgress(`Checking ${cat.name}...`);
+        const res = await syncCategoryBatches(cat);
+        grandSent += res.sentCount;
+        grandFailed += res.failedCount;
+        if (!firstErr && res.lastError) firstErr = res.lastError;
+      }
+      setFeedback({
+        type: grandFailed > 0 ? 'error' : 'success',
+        text: `Uploaded ${grandSent} items across ${connected.length} Discord category webhooks${
+          grandFailed > 0 ? ` (${grandFailed} failed: ${firstErr})` : '.'
+        }`,
+      });
+      onUpdated();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Bulk Discord upload failed.',
+      });
+    } finally {
+      setBusyWebhookKey('');
+      setSyncProgress('');
+    }
+  };
+
   return (
     <section className="adm-section" aria-label="Store and UPI Settings">
       <div className="adm-settings-grid">
@@ -510,7 +631,22 @@ export function AdminStoreSettings({
               automatically sends a styled product embed to its matching category channel.
             </p>
           </div>
-          <Webhook size={18} strokeWidth={1.5} />
+          <div className="adm-inline-actions">
+            <button
+              type="button"
+              className="adm-primary-btn"
+              disabled={Boolean(busyWebhookKey)}
+              onClick={handleSyncAllCategories}
+            >
+              <Send size={14} strokeWidth={1.6} />
+              <span>
+                {busyWebhookKey === 'sync-all'
+                  ? syncProgress || 'Uploading all...'
+                  : 'Upload all items to Discord'}
+              </span>
+            </button>
+            <Webhook size={18} strokeWidth={1.5} />
+          </div>
         </div>
 
         <div className="adm-discord-list">
@@ -592,6 +728,21 @@ export function AdminStoreSettings({
                     <Send size={14} strokeWidth={1.6} />
                     <span>{isTestingCat ? 'Sending...' : 'Test'}</span>
                   </button>
+                  {hasSavedUrl && (
+                    <button
+                      type="button"
+                      className="adm-secondary-btn"
+                      disabled={Boolean(busyWebhookKey)}
+                      onClick={() => handleSyncCategory(cat)}
+                    >
+                      <Send size={14} strokeWidth={1.6} />
+                      <span>
+                        {busyWebhookKey === `sync:${cat.id}`
+                          ? syncProgress || 'Uploading...'
+                          : 'Post items'}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {draft.lastError && (
