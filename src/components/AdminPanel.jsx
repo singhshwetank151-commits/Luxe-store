@@ -81,7 +81,7 @@ const TABS = [
   { id: 'verifications', label: 'UPI Proofs', icon: ShieldCheck },
   { id: 'tracking', label: 'Tracking', icon: Eye },
   { id: 'catalog', label: 'Products & Stock', icon: Package },
-  { id: 'settings', label: 'Store & UPI', icon: Settings },
+  { id: 'settings', label: 'Store & Webhooks', icon: Settings },
   { id: 'audit', label: 'Clients & Audit', icon: Users },
 ];
 
@@ -322,6 +322,7 @@ export function AdminPanel() {
   const [verifications, setVerifications] = useState([]);
   const [adminProducts, setAdminProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [discordWebhooks, setDiscordWebhooks] = useState([]);
   const [storeSettings, setStoreSettings] = useState(null);
   const [clients, setClients] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -488,6 +489,7 @@ export function AdminPanel() {
           rolesRes,
           auditRes,
           viewsRes,
+          webhooksRes,
         ] = await withNetworkGuard(
           Promise.all([
             supabase.rpc('admin_get_dashboard_analytics'),
@@ -539,6 +541,9 @@ export function AdminPanel() {
               )
               .order('viewed_at', { ascending: false })
               .limit(500),
+            supabase
+              .from('category_discord_webhooks')
+              .select('category_id, webhook_url, is_enabled, last_sent_at, last_status, last_error'),
           ]),
           15000
         );
@@ -563,6 +568,9 @@ export function AdminPanel() {
         if (productsRes.data) setAdminProducts(productsRes.data);
         if (categoriesRes.data) setCategories(categoriesRes.data);
         if (settingsRes.data) setStoreSettings(settingsRes.data);
+        if (webhooksRes && !webhooksRes.error && Array.isArray(webhooksRes.data)) {
+          setDiscordWebhooks(webhooksRes.data);
+        }
 
         if (viewsRes.error) {
           setTrackingSetupNeeded(true);
@@ -1594,6 +1602,7 @@ export function AdminPanel() {
             key={`catalog-${catalogFilterJump}-${autoOpenCreateProduct ? 'new' : 'list'}`}
             products={adminProducts}
             categories={categories}
+            discordWebhooks={discordWebhooks}
             initialFilter={catalogFilterJump}
             autoOpenCreate={autoOpenCreateProduct}
             onUpdated={handleCatalogMutated}
@@ -1606,6 +1615,8 @@ export function AdminPanel() {
           <AdminStoreSettings
             key={storeSettings?.id || 'default-settings'}
             settings={storeSettings}
+            categories={categories}
+            discordWebhooks={discordWebhooks}
             onUpdated={triggerRefresh}
             setFeedback={setFeedback}
           />

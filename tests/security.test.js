@@ -27,7 +27,9 @@ import {
   validateUpiPaymentProof,
   withNetworkGuard,
   buildGoogleLensSearchUrl,
+  isValidDiscordWebhookUrl,
   normalizeLensAutofillResult,
+  validateDiscordWebhookInput,
 } from '../src/lib/security.js';
 import {
   DEFAULT_ADMIN_ROUTE_PATH,
@@ -926,6 +928,50 @@ test('Collection filters: extracts categories & sorted brands cleanly and filter
   assert.deepEqual(
     filterCatalogProducts(sampleItems, { category: "Men's Watches", brand: 'Rolex' }).map((p) => p.id),
     ['1']
+  );
+});
+
+test('Discord category webhooks: enforces strict HTTPS Discord webhook URLs and blocks SSRF/XSS', () => {
+  const validHook =
+    'https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcdef';
+  assert.equal(isValidDiscordWebhookUrl(validHook), true);
+  assert.equal(
+    isValidDiscordWebhookUrl(
+      'https://discordapp.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcdef'
+    ),
+    true
+  );
+
+  // Reject HTTP, internal SSRF targets, query params, and malformed paths
+  assert.equal(isValidDiscordWebhookUrl('http://discord.com/api/webhooks/123456789012345678/token_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), false);
+  assert.equal(isValidDiscordWebhookUrl('https://evil.example.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcdef'), false);
+  assert.equal(isValidDiscordWebhookUrl('https://169.254.169.254/latest/meta-data'), false);
+  assert.equal(isValidDiscordWebhookUrl(`${validHook}?wait=true`), false);
+
+  const okSaved = validateDiscordWebhookInput({
+    categoryId: 'cat-perfumes',
+    webhookUrl: `${validHook}/`,
+    isEnabled: true,
+  });
+  assert.equal(okSaved.ok, true);
+  assert.equal(okSaved.remove, false);
+  assert.equal(okSaved.data.webhook_url, validHook);
+
+  const cleared = validateDiscordWebhookInput({
+    categoryId: 'cat-perfumes',
+    webhookUrl: '   ',
+    isEnabled: false,
+  });
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.remove, true);
+
+  assert.equal(
+    validateDiscordWebhookInput({
+      categoryId: 'cat-perfumes',
+      webhookUrl: 'https://evil.com/webhook',
+      isEnabled: true,
+    }).ok,
+    false
   );
 });
 

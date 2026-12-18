@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Plus,
   Search,
+  Send,
   Sparkles,
   Star,
   Trash2,
@@ -95,12 +96,44 @@ function createEmptyDraft(categories) {
     videoUrl: '',
     status: 'active',
     specsText: 'Mechanical Automatic\nSapphire Crystal\n100m Water Resistance',
+    postToDiscord: true,
   };
+}
+
+async function dispatchDiscordProductWebhook(productId) {
+  if (!supabase || !productId) return { ok: false, skipped: true };
+  try {
+    const { data, error } = await withNetworkGuard(
+      supabase.functions.invoke('discord-webhook-notify', {
+        body: { action: 'publish_product', productId },
+      }),
+      18000
+    );
+    if (error || !data?.ok) {
+      let msg = data?.error || error?.message || 'Discord webhook delivery failed.';
+      try {
+        if (error?.context && typeof error.context.json === 'function') {
+          const errJson = await error.context.json();
+          if (errJson?.error) msg = errJson.error;
+        }
+      } catch {
+        // Keep base message
+      }
+      return { ok: false, error: msg };
+    }
+    return data;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Discord webhook delivery failed.',
+    };
+  }
 }
 
 function ProductEditorForm({
   initialDraft,
   categories,
+  discordWebhooks = [],
   onCancel,
   onSaved,
   setFeedback,
@@ -581,9 +614,19 @@ function ProductEditorForm({
           );
         }
 
+        let discordNote = '';
+        if (form.postToDiscord) {
+          const discordRes = await dispatchDiscordProductWebhook(form.id);
+          if (discordRes.sent) {
+            discordNote = ` Discord embed sent to ${discordRes.categoryName}.`;
+          } else if (discordRes.error) {
+            discordNote = ` (Discord failed: ${discordRes.error})`;
+          }
+        }
+
         setFeedback({
           type: 'success',
-          text: `${d.name} updated with ${d.imageUrls.length} photo${d.imageUrls.length === 1 ? '' : 's'}.`,
+          text: `${d.name} updated with ${d.imageUrls.length} photo${d.imageUrls.length === 1 ? '' : 's'}.${discordNote}`,
         });
         onSaved();
         return;
@@ -652,9 +695,21 @@ function ProductEditorForm({
         );
       }
 
+      let discordNote = '';
+      if (form.postToDiscord && d.status === 'active') {
+        const discordRes = await dispatchDiscordProductWebhook(productId);
+        if (discordRes.sent) {
+          discordNote = ` Discord embed posted to ${discordRes.categoryName}.`;
+        } else if (discordRes.skipped && discordRes.reason) {
+          discordNote = ` (${discordRes.reason})`;
+        } else if (discordRes.error) {
+          discordNote = ` (Discord webhook error: ${discordRes.error})`;
+        }
+      }
+
       setFeedback({
         type: 'success',
-        text: `${d.name} added to catalog with ${d.imageUrls.length} photo${d.imageUrls.length === 1 ? '' : 's'}.`,
+        text: `${d.name} added to catalog with ${d.imageUrls.length} photo${d.imageUrls.length === 1 ? '' : 's'}.${discordNote}`,
       });
       onSaved();
     } catch (err) {
@@ -1077,6 +1132,33 @@ function ProductEditorForm({
             />
           </label>
         )}
+
+        <div className="adm-field adm-full-span">
+          <div className="adm-discord-post-bar">
+            <label className="adm-discord-toggle">
+              <input
+                type="checkbox"
+                checked={Boolean(form.postToDiscord)}
+                onChange={(e) => updateField('postToDiscord', e.target.checked)}
+              />
+              <span>Post item embed to category Discord webhook when saved</span>
+            </label>
+            <span className="adm-hint">
+              {(() => {
+                const selectedCat = categories.find((c) => c.id === form.categoryId);
+                const hook = (discordWebhooks || []).find((w) => w.category_id === form.categoryId);
+                if (!selectedCat) return 'Select a category to route to its Discord webhook.';
+                if (hook?.is_enabled && hook?.webhook_url) {
+                  return `Ready: ${selectedCat.name} webhook is connected.`;
+                }
+                if (hook?.webhook_url) {
+                  return `${selectedCat.name} webhook is currently paused in Store & Webhooks.`;
+                }
+                return `No Discord webhook set for ${selectedCat.name} yet (configure in Store & Webhooks).`;
+              })()}
+            </span>
+          </div>
+        </div>
       </div>
 
       <div className="adm-inline-actions">
@@ -1182,6 +1264,32 @@ function ProductCatalogCard({
     }
   };
 
+  const handlePostToDiscord = async () => {
+    if (!supabase || busyAction) return;
+    setBusyAction('discord');
+    try {
+      const res = await dispatchDiscordProductWebhook(product.id);
+      if (res.sent) {
+        setFeedback({
+          type: 'success',
+          text: `${product.name} embed posted to Discord (${res.categoryName}).`,
+        });
+      } else if (res.skipped) {
+        setFeedback({
+          type: 'error',
+          text: res.reason || 'Configure an active Discord webhook for this category in Store & Webhooks.',
+        });
+      } else {
+        setFeedback({
+          type: 'error',
+          text: res.error || 'Could not post embed to Discord.',
+        });
+      }
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   const handleDelete = async () => {
     if (!supabase) return;
     setBusyAction('delete');
@@ -1257,6 +1365,15 @@ function ProductCatalogCard({
           <button type="button" className="adm-secondary-btn" onClick={() => onEdit(product)}>
             <Edit3 size={15} strokeWidth={1.5} />
             <span>Edit</span>
+          </button>
+          <button
+            type="button"
+            className="adm-secondary-btn"
+            disabled={busyAction === 'discord'}
+            onClick={handlePostToDiscord}
+          >
+            <Send size={14} strokeWidth={1.5} />
+            <span>{busyAction === 'discord' ? 'Sending...' : 'Discord'}</span>
           </button>
           <button
             type="button"
@@ -1338,6 +1455,7 @@ function ProductCatalogCard({
 export function AdminCatalogManager({
   products,
   categories,
+  discordWebhooks = [],
   initialFilter = 'all',
   autoOpenCreate = false,
   onUpdated,
@@ -1393,6 +1511,7 @@ export function AdminCatalogManager({
       videoUrl: prod.video_url || '',
       status: prod.status || 'active',
       specsText: '',
+      postToDiscord: false,
     });
   };
 
@@ -1445,6 +1564,7 @@ export function AdminCatalogManager({
           key={editorDraft.id || 'new'}
           initialDraft={editorDraft}
           categories={categories}
+          discordWebhooks={discordWebhooks}
           onCancel={() => setEditorDraft(null)}
           onSaved={() => {
             setEditorDraft(null);

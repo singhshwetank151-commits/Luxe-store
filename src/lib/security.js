@@ -855,4 +855,58 @@ export function recordAdminLoginFailure(state, now = Date.now()) {
   };
 }
 
+const ALLOWED_DISCORD_WEBHOOK_HOSTS = new Set([
+  'discord.com',
+  'ptb.discord.com',
+  'canary.discord.com',
+  'discordapp.com',
+]);
+
+export function isValidDiscordWebhookUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || clean.length > 300 || /[<>]/.test(clean) || containsControlChar(clean)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return false;
+    if (!ALLOWED_DISCORD_WEBHOOK_HOSTS.has(parsed.hostname.toLowerCase())) return false;
+    if (parsed.search || parsed.hash) return false;
+    return /^\/api\/webhooks\/[0-9]{15,24}\/[A-Za-z0-9_-]{30,120}\/?$/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function validateDiscordWebhookInput({ categoryId, webhookUrl, isEnabled = true }) {
+  const cleanCatId = sanitizePlainText(categoryId, 64);
+  if (!cleanCatId) {
+    return { ok: false, error: 'Category is required.' };
+  }
+  const cleanUrl = String(webhookUrl || '').trim().slice(0, 300);
+  if (!cleanUrl) {
+    return {
+      ok: true,
+      remove: true,
+      data: { category_id: cleanCatId, webhook_url: '', is_enabled: false },
+    };
+  }
+  if (!isValidDiscordWebhookUrl(cleanUrl)) {
+    return {
+      ok: false,
+      error:
+        'Enter a valid https://discord.com/api/webhooks/<id>/<token> webhook URL.',
+    };
+  }
+  return {
+    ok: true,
+    remove: false,
+    data: {
+      category_id: cleanCatId,
+      webhook_url: cleanUrl.replace(/\/+$/, ''),
+      is_enabled: Boolean(isEnabled),
+    },
+  };
+}
+
 

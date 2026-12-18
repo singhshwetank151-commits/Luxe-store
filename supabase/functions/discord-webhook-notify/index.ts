@@ -1,0 +1,513 @@
+// Hardened Supabase Edge Function: discord-webhook-notify
+// - Requires authenticated admin session (JWT verified via Supabase Auth + user_roles + is_admin RPC)
+// - Trusted-origin CORS allowlist (never falls back to wildcard '*') + 16 KB payload cap
+// - Strict SSRF allowlist: ONLY official Discord HTTPS webhook endpoints permitted
+// - Builds rich storefront Discord Embeds from authoritative DB rows & dispatches per category webhook
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://luxestore.rz.pe',
+  'https://youixtxcfluaskmylqmp.supabase.co',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+const MAX_REQUEST_BYTES = 16384;
+const DISCORD_TIMEOUT_MS = 12000;
+const STOREFRONT_BASE_URL = 'https://luxestore.rz.pe';
+const DISCORD_WEBHOOK_HOSTS = new Set([
+  'discord.com',
+  'ptb.discord.com',
+  'canary.discord.com',
+  'discordapp.com',
+]);
+
+function getAllowedOrigins(): Set<string> {
+  const configured = (Deno.env.get('ALLOWED_ORIGIN') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]);
+}
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') || '';
+  const allowed = getAllowedOrigins();
+  const base: Record<string, string> = {
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+  if (origin && allowed.has(origin)) {
+    base['Access-Control-Allow-Origin'] = origin;
+  }
+  return base;
+}
+
+function jsonResponse(
+  body: Record<string, unknown>,
+  status: number,
+  corsHeaders: Record<string, string>
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/json',
+    },
+  });
+}
+
+function safeJsonParse(raw: string): unknown {
+  return JSON.parse(raw, (key, value) =>
+    key === '__proto__' || key === 'constructor' || key === 'prototype' ? undefined : value
+  );
+}
+
+function sanitizeText(value: unknown, maxLen: number): string {
+  const input = String(value ?? '');
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f || code === 60 || code === 62 ? ' ' : input[i];
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeMultilineText(value: unknown, maxLen: number): string {
+  const input = String(value ?? '').replace(/\r\n?/g, '\n');
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (code === 0x0a) {
+      out += '\n';
+    } else if (code <= 0x1f || code === 0x7f || code === 60 || code === 62) {
+      out += ' ';
+    } else {
+      out += input[i];
+    }
+  }
+  return out
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function isSafeHttpsAssetUrl(rawUrl: unknown): boolean {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || clean.length > 500) return false;
+  try {
+    const parsed = new URL(clean);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isValidDiscordWebhookUrl(rawUrl: unknown): boolean {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || clean.length > 300) return false;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return false;
+    if (!DISCORD_WEBHOOK_HOSTS.has(parsed.hostname.toLowerCase())) return false;
+    if (parsed.search || parsed.hash) return false;
+    return /^\/api\/webhooks\/[0-9]{15,24}\/[A-Za-z0-9_-]{30,120}\/?$/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function formatInr(amount: number): string {
+  return `₹${Math.round(amount).toLocaleString('en-IN')}`;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = DISCORD_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function postToDiscordWebhook(
+  webhookUrl: string,
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; error: string | null }> {
+  const endpoint = `${webhookUrl.replace(/\/+$/, '')}?wait=true`;
+  const res = await fetchWithTimeout(
+    endpoint,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    DISCORD_TIMEOUT_MS
+  );
+
+  if (res.ok) {
+    return { ok: true, status: res.status, error: null };
+  }
+
+  let detail = `Discord returned HTTP ${res.status}.`;
+  try {
+    const errText = await res.text();
+    const parsed = JSON.parse(errText) as { message?: string };
+    if (parsed?.message) {
+      detail = `Discord rejected webhook (${res.status}): ${sanitizeText(parsed.message, 160)}`;
+    }
+  } catch {
+    // Ignore parse error
+  }
+  return { ok: false, status: res.status, error: detail };
+}
+
+Deno.serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
+
+  if (req.method === 'OPTIONS') {
+    const origin = req.headers.get('Origin') || '';
+    if (origin && !corsHeaders['Access-Control-Allow-Origin']) {
+      return new Response('Forbidden origin', { status: 403, headers: corsHeaders });
+    }
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  if (req.method !== 'POST') {
+    return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405, corsHeaders);
+  }
+
+  try {
+    const contentLength = Number(req.headers.get('content-length') || 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
+      return jsonResponse({ ok: false, error: 'Request payload exceeds size limit.' }, 413, corsHeaders);
+    }
+
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
+    if (!supabaseUrl || !supabaseServiceRoleKey || !supabaseAnonKey) {
+      throw new Error('Server Supabase environment variables are not configured.');
+    }
+
+    const authHeader = req.headers.get('Authorization') || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return jsonResponse({ ok: false, error: 'Authorization required.' }, 401, corsHeaders);
+    }
+
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: userData, error: userErr } = await userClient.auth.getUser();
+    if (userErr || !userData?.user) {
+      return jsonResponse({ ok: false, error: 'Invalid session.' }, 401, corsHeaders);
+    }
+
+    const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
+    const [{ data: roleRows, error: roleErr }, { data: profileRow }, { data: userRpcAdmin }] =
+      await Promise.all([
+        adminClient.from('user_roles').select('role').eq('user_id', userData.user.id),
+        adminClient.from('profiles').select('is_restricted').eq('id', userData.user.id).maybeSingle(),
+        userClient.rpc('is_admin', { check_user_id: userData.user.id }),
+      ]);
+
+    const hasAdminRole =
+      !roleErr &&
+      (roleRows || []).some(
+        (r: { role: string }) => r.role === 'admin' || r.role === 'super_admin'
+      );
+    const isRestricted = profileRow?.is_restricted === true;
+    const isAdmin = (!isRestricted && hasAdminRole) || userRpcAdmin === true;
+
+    if (!isAdmin) {
+      return jsonResponse({ ok: false, error: 'Administrator privileges required.' }, 403, corsHeaders);
+    }
+
+    const rawBody = await req.text().catch(() => '');
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
+      return jsonResponse({ ok: false, error: 'Request payload exceeds size limit.' }, 413, corsHeaders);
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed = rawBody ? safeJsonParse(rawBody) : {};
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return jsonResponse({ ok: false, error: 'Invalid JSON request body.' }, 400, corsHeaders);
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, error: 'Invalid JSON request body.' }, 400, corsHeaders);
+    }
+
+    const action = sanitizeText(body.action || 'publish_product', 32);
+
+    if (action === 'test_webhook') {
+      const categoryId = sanitizeText(body.categoryId, 64);
+      if (!categoryId) {
+        return jsonResponse({ ok: false, error: 'categoryId is required.' }, 400, corsHeaders);
+      }
+
+      const [{ data: categoryRow }, { data: webhookRow }] = await Promise.all([
+        adminClient.from('categories').select('id, name, slug').eq('id', categoryId).maybeSingle(),
+        adminClient
+          .from('category_discord_webhooks')
+          .select('category_id, webhook_url, is_enabled')
+          .eq('category_id', categoryId)
+          .maybeSingle(),
+      ]);
+
+      if (!categoryRow) {
+        return jsonResponse({ ok: false, error: 'Category not found.' }, 404, corsHeaders);
+      }
+      if (!webhookRow?.webhook_url || !isValidDiscordWebhookUrl(webhookRow.webhook_url)) {
+        return jsonResponse(
+          { ok: false, error: `Save a valid Discord webhook URL for ${categoryRow.name} before testing.` },
+          400,
+          corsHeaders
+        );
+      }
+
+      const result = await postToDiscordWebhook(webhookRow.webhook_url, {
+        username: 'Luxe Store',
+        embeds: [
+          {
+            title: `Discord Webhook Connected · ${sanitizeText(categoryRow.name, 60)}`,
+            url: `${STOREFRONT_BASE_URL}/collection`,
+            description:
+              'New products uploaded under this category on Luxe Store will automatically appear here as formatted catalog embeds.',
+            color: 0x7a0914,
+            fields: [
+              { name: 'Category', value: sanitizeText(categoryRow.name, 60), inline: true },
+              {
+                name: 'Auto-post Status',
+                value: webhookRow.is_enabled ? 'Enabled' : 'Paused (Saved only)',
+                inline: true,
+              },
+            ],
+            footer: { text: 'Luxe Store · Discord Integration Test' },
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      });
+
+      await adminClient
+        .from('category_discord_webhooks')
+        .update({
+          last_sent_at: new Date().toISOString(),
+          last_status: result.status,
+          last_error: result.error,
+        })
+        .eq('category_id', categoryId);
+
+      if (!result.ok) {
+        return jsonResponse(
+          { ok: false, error: result.error || 'Discord webhook test failed.' },
+          502,
+          corsHeaders
+        );
+      }
+
+      return jsonResponse(
+        {
+          ok: true,
+          sent: true,
+          status: result.status,
+          categoryName: categoryRow.name,
+        },
+        200,
+        corsHeaders
+      );
+    }
+
+    if (action === 'publish_product') {
+      const productId = sanitizeText(body.productId, 64);
+      if (!productId) {
+        return jsonResponse({ ok: false, error: 'productId is required.' }, 400, corsHeaders);
+      }
+
+      const [{ data: prod, error: prodErr }, { data: invRow }, { data: imageRows }, { data: specRows }] =
+        await Promise.all([
+          adminClient
+            .from('products')
+            .select(
+              'id, name, slug, sku, brand, category_id, selling_price, original_price, short_description, full_description, main_image_url, video_url, status, categories(id, name, slug)'
+            )
+            .eq('id', productId)
+            .maybeSingle(),
+          adminClient
+            .from('inventory')
+            .select('available_quantity')
+            .eq('product_id', productId)
+            .maybeSingle(),
+          adminClient
+            .from('product_images')
+            .select('image_url, display_order, is_primary')
+            .eq('product_id', productId)
+            .order('is_primary', { ascending: false })
+            .order('display_order', { ascending: true })
+            .limit(5),
+          adminClient
+            .from('product_specifications')
+            .select('spec_key, spec_value, display_order')
+            .eq('product_id', productId)
+            .order('display_order', { ascending: true })
+            .limit(16),
+        ]);
+
+      if (prodErr || !prod) {
+        return jsonResponse({ ok: false, error: 'Product not found.' }, 404, corsHeaders);
+      }
+
+      if (!prod.category_id) {
+        return jsonResponse(
+          { ok: true, skipped: true, reason: 'Product has no category assigned.' },
+          200,
+          corsHeaders
+        );
+      }
+
+      const { data: webhookRow } = await adminClient
+        .from('category_discord_webhooks')
+        .select('category_id, webhook_url, is_enabled')
+        .eq('category_id', prod.category_id)
+        .maybeSingle();
+
+      const catObj = Array.isArray(prod.categories) ? prod.categories[0] : prod.categories;
+      const categoryName = sanitizeText(catObj?.name || 'Collection', 64) || 'Collection';
+
+      if (!webhookRow || !webhookRow.is_enabled || !isValidDiscordWebhookUrl(webhookRow.webhook_url)) {
+        return jsonResponse(
+          {
+            ok: true,
+            skipped: true,
+            categoryName,
+            reason: `No active Discord webhook configured for ${categoryName}.`,
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      const sellingPrice = Number(prod.selling_price || 0);
+      const originalPrice = prod.original_price != null ? Number(prod.original_price) : null;
+      const priceText =
+        originalPrice && originalPrice > sellingPrice
+          ? `**${formatInr(sellingPrice)}** ~~${formatInr(originalPrice)}~~`
+          : `**${formatInr(sellingPrice)}**`;
+
+      const galleryUrls = [
+        prod.main_image_url,
+        ...(imageRows || []).map((r: { image_url?: string }) => r.image_url),
+      ]
+        .filter((u): u is string => isSafeHttpsAssetUrl(u))
+        .filter((u, idx, arr) => arr.indexOf(u) === idx);
+
+      const primaryImage = galleryUrls[0] || null;
+      const secondaryThumb = galleryUrls[1] || null;
+
+      const shortDesc = sanitizeText(prod.short_description, 200);
+      const fullDesc = sanitizeMultilineText(prod.full_description, 1700);
+      const combinedDesc = [shortDesc ? `**${shortDesc}**` : '', fullDesc]
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, 2000);
+
+      const specText = (specRows || [])
+        .map((s: { spec_key?: string; spec_value?: string }) => {
+          const k = sanitizeText(s.spec_key, 60);
+          const v = sanitizeText(s.spec_value, 180);
+          return k && v ? `• **${k}:** ${v}` : k || v;
+        })
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 1000);
+
+      const stockQty = Number(invRow?.available_quantity ?? 0);
+      const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+        { name: 'Price', value: priceText, inline: true },
+        { name: 'Brand', value: sanitizeText(prod.brand || 'Luxe Store', 60) || 'Luxe Store', inline: true },
+        { name: 'Category', value: categoryName, inline: true },
+        { name: 'SKU', value: sanitizeText(prod.sku, 40) || '—', inline: true },
+        {
+          name: 'Availability',
+          value: stockQty > 0 ? `${stockQty} in stock` : 'Made to order / Limited',
+          inline: true,
+        },
+      ];
+
+      if (prod.status && prod.status !== 'active') {
+        fields.push({ name: 'Status', value: 'Draft / Preview', inline: true });
+      }
+      if (specText) {
+        fields.push({ name: 'Specifications', value: specText, inline: false });
+      }
+      if (isSafeHttpsAssetUrl(prod.video_url)) {
+        fields.push({
+          name: 'Showcase Video',
+          value: `[Watch Video](${String(prod.video_url).trim()})`,
+          inline: false,
+        });
+      }
+
+      const embed: Record<string, unknown> = {
+        title: sanitizeText(prod.name, 200),
+        url: `${STOREFRONT_BASE_URL}/product/${encodeURIComponent(String(prod.slug || prod.id))}`,
+        color: 0x7a0914,
+        fields,
+        footer: { text: `Luxe Store · ${categoryName}` },
+        timestamp: new Date().toISOString(),
+      };
+      if (combinedDesc) embed.description = combinedDesc;
+      if (primaryImage) embed.image = { url: primaryImage };
+      if (secondaryThumb) embed.thumbnail = { url: secondaryThumb };
+
+      const result = await postToDiscordWebhook(webhookRow.webhook_url, {
+        username: 'Luxe Store Catalog',
+        embeds: [embed],
+      });
+
+      await adminClient
+        .from('category_discord_webhooks')
+        .update({
+          last_sent_at: new Date().toISOString(),
+          last_status: result.status,
+          last_error: result.error,
+        })
+        .eq('category_id', prod.category_id);
+
+      if (!result.ok) {
+        return jsonResponse(
+          { ok: false, error: result.error || 'Discord webhook delivery failed.' },
+          502,
+          corsHeaders
+        );
+      }
+
+      return jsonResponse(
+        {
+          ok: true,
+          sent: true,
+          status: result.status,
+          categoryName,
+        },
+        200,
+        corsHeaders
+      );
+    }
+
+    return jsonResponse({ ok: false, error: 'Unsupported action.' }, 400, corsHeaders);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Discord notification failed.';
+    console.error('[discord-webhook-notify] Handler error:', message);
+    return jsonResponse({ ok: false, error: sanitizeText(message, 240) }, 500, corsHeaders);
+  }
+});
