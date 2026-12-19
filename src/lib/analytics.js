@@ -1,9 +1,16 @@
-import { isSupabaseConfigured, supabase } from './supabase';
+import { isSupabaseConfigured, supabase } from './supabase.js';
+import { parseUserAgentDetails } from './trackingSummary.js';
+
+export { parseUserAgentDetails };
 
 const VISITOR_STORAGE_KEY = 'luxe_visitor_id_v1';
+const SESSION_STORAGE_KEY = 'luxe_session_id_v1';
+const ATTRIBUTION_STORAGE_KEY = 'luxe_attribution_v1';
 const DEDUPE_WINDOW_MS = 10000;
 
 let memoryVisitorId = '';
+let memorySessionId = '';
+let memoryAttribution = null;
 let isAdminSession = false;
 const recentEventMap = new Map();
 let linkedUserId = '';
@@ -12,18 +19,18 @@ export function setTrackingAdminMode(isAdmin) {
   isAdminSession = Boolean(isAdmin);
 }
 
-function generateVisitorId() {
+function generateRandomId(prefix) {
   try {
     if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
       const bytes = new Uint8Array(10);
       crypto.getRandomValues(bytes);
       const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-      return `v_${hex}`;
+      return `${prefix}_${hex}`;
     }
   } catch {
     // Fallback below
   }
-  return `v_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
+  return `${prefix}_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
 }
 
 export function getOrCreateVisitorId() {
@@ -34,13 +41,31 @@ export function getOrCreateVisitorId() {
       memoryVisitorId = existing;
       return existing;
     }
-    const created = generateVisitorId();
+    const created = generateRandomId('v');
     window.localStorage.setItem(VISITOR_STORAGE_KEY, created);
     memoryVisitorId = created;
     return created;
   } catch {
-    memoryVisitorId = generateVisitorId();
+    memoryVisitorId = generateRandomId('v');
     return memoryVisitorId;
+  }
+}
+
+export function getOrCreateSessionId() {
+  if (memorySessionId) return memorySessionId;
+  try {
+    const existing = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (existing && /^s_[a-z0-9]{8,40}$/i.test(existing)) {
+      memorySessionId = existing;
+      return existing;
+    }
+    const created = generateRandomId('s');
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, created);
+    memorySessionId = created;
+    return created;
+  } catch {
+    memorySessionId = generateRandomId('s');
+    return memorySessionId;
   }
 }
 
@@ -50,6 +75,13 @@ export function detectDeviceType() {
   if (w <= 767) return 'mobile';
   if (w <= 1024) return 'tablet';
   return 'desktop';
+}
+
+function sanitizeTrackingToken(value, maxLen = 80) {
+  return String(value || '')
+    .replace(/[\r\n\t<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
 }
 
 export function getSafeReferrerHost() {
@@ -65,42 +97,233 @@ export function getSafeReferrerHost() {
   }
 }
 
-/**
- * Records a product interaction event ('product_view' | 'lookbook_focus' | 'add_to_cart' | 'checkout_start')
- * via Supabase RPC and returns the created view UUID (for dwell-time updates) or null.
- */
-export async function trackProductEvent(product, eventType = 'product_view') {
-  if (!isSupabaseConfigured || !supabase || isAdminSession || !product) return null;
+export function getSessionAttribution() {
+  if (memoryAttribution) return memoryAttribution;
 
-  const productId = String(product.dbId || product.id || product.productId || '').trim();
-  if (!productId) return null;
+  const refHost = getSafeReferrerHost();
+  let utmSource = '';
+  let utmMedium = '';
+  let utmCampaign = '';
 
-  const dedupeKey = `${eventType}:${productId}`;
+  try {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search || '');
+      utmSource = sanitizeTrackingToken(params.get('utm_source'), 80);
+      utmMedium = sanitizeTrackingToken(params.get('utm_medium'), 80);
+      utmCampaign = sanitizeTrackingToken(params.get('utm_campaign'), 120);
+      if (!utmSource && params.get('fbclid')) utmSource = 'facebook';
+      if (!utmSource && params.get('gclid')) utmSource = 'google_ads';
+      if (!utmSource && params.get('igshid')) utmSource = 'instagram';
+    }
+  } catch {
+    // Ignore URL parsing issues
+  }
+
+  let saved = null;
+  try {
+    const raw = window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY);
+    if (raw) saved = JSON.parse(raw);
+  } catch {
+    saved = null;
+  }
+
+  const resolvedEntryReferrer =
+    saved?.entryReferrer && saved.entryReferrer !== 'internal'
+      ? saved.entryReferrer
+      : refHost && refHost !== 'internal'
+        ? refHost
+        : saved?.entryReferrer || 'direct';
+
+  const attribution = {
+    entryReferrer: sanitizeTrackingToken(resolvedEntryReferrer, 120) || 'direct',
+    utmSource: utmSource || sanitizeTrackingToken(saved?.utmSource, 80),
+    utmMedium: utmMedium || sanitizeTrackingToken(saved?.utmMedium, 80),
+    utmCampaign: utmCampaign || sanitizeTrackingToken(saved?.utmCampaign, 120),
+  };
+
+  try {
+    window.sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(attribution));
+  } catch {
+    // Ignore storage issues
+  }
+
+  memoryAttribution = attribution;
+  return attribution;
+}
+
+export function detectEnvironment() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return {
+      deviceType: 'desktop',
+      osName: 'Other',
+      browserName: 'Other',
+      screenSize: '',
+      timezoneName: '',
+      languageCode: '',
+    };
+  }
+  const { osName, browserName } = parseUserAgentDetails(navigator.userAgent);
+  const screenSize =
+    window.innerWidth && window.innerHeight
+      ? `${Math.round(window.innerWidth)}x${Math.round(window.innerHeight)}`
+      : '';
+  let timezoneName = '';
+  try {
+    timezoneName = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    timezoneName = '';
+  }
+  const languageCode = sanitizeTrackingToken(navigator.language || '', 24);
+  return {
+    deviceType: detectDeviceType(),
+    osName,
+    browserName,
+    screenSize,
+    timezoneName: sanitizeTrackingToken(timezoneName, 64),
+    languageCode,
+  };
+}
+
+function sanitizeMetadata(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {};
+  const clean = {};
+  const entries = Object.entries(meta).slice(0, 12);
+  for (const [k, v] of entries) {
+    const key = sanitizeTrackingToken(k, 40);
+    if (!key) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      clean[key] = v;
+    } else if (typeof v === 'boolean') {
+      clean[key] = v;
+    } else if (typeof v === 'string' && v.trim()) {
+      clean[key] = sanitizeTrackingToken(v, 140);
+    }
+  }
+  return clean;
+}
+
+async function sendTrackingRpc({
+  targetId,
+  slug,
+  title,
+  price = null,
+  eventType = 'product_view',
+  metadata = {},
+  dedupeMs = DEDUPE_WINDOW_MS,
+}) {
+  if (!isSupabaseConfigured || !supabase || isAdminSession || !targetId) return null;
+
+  const dedupeKey = `${eventType}:${targetId}`;
   const now = Date.now();
   const prevTs = recentEventMap.get(dedupeKey) || 0;
-  if (now - prevTs < DEDUPE_WINDOW_MS) {
+  if (now - prevTs < dedupeMs) {
     return null;
   }
   recentEventMap.set(dedupeKey, now);
 
   const visitorId = getOrCreateVisitorId();
+  const sessionId = getOrCreateSessionId();
+  const env = detectEnvironment();
+  const attr = getSessionAttribution();
+  const currentReferrer = getSafeReferrerHost();
+
   try {
     const { data, error } = await supabase.rpc('record_product_view', {
       p_visitor_id: visitorId,
-      p_product_id: productId,
-      p_product_slug: product.slug || productId,
-      p_product_title: product.title || product.name || 'Untitled Timepiece',
-      p_product_price: Number.isFinite(Number(product.price)) ? Number(product.price) : null,
+      p_product_id: String(targetId).slice(0, 120),
+      p_product_slug: String(slug || targetId).slice(0, 120),
+      p_product_title: String(title || 'Untitled').slice(0, 140),
+      p_product_price: price !== null && Number.isFinite(Number(price)) ? Number(price) : null,
       p_event_type: eventType,
-      p_device_type: detectDeviceType(),
-      p_referrer_host: getSafeReferrerHost(),
+      p_device_type: env.deviceType,
+      p_referrer_host: currentReferrer,
       p_page_path: typeof window !== 'undefined' ? window.location.pathname.slice(0, 200) : '/',
+      p_session_id: sessionId,
+      p_os_name: env.osName,
+      p_browser_name: env.browserName,
+      p_screen_size: env.screenSize,
+      p_timezone_name: env.timezoneName,
+      p_language_code: env.languageCode,
+      p_utm_source: attr.utmSource || null,
+      p_utm_medium: attr.utmMedium || null,
+      p_utm_campaign: attr.utmCampaign || null,
+      p_entry_referrer: attr.entryReferrer || currentReferrer,
+      p_metadata: sanitizeMetadata(metadata),
     });
     if (error) return null;
     return typeof data === 'string' ? data : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Records a product interaction event ('product_view' | 'lookbook_focus' | 'add_to_cart' | 'checkout_start' | 'media_interact')
+ * via Supabase RPC and returns the created view UUID (for dwell-time updates) or null.
+ */
+export async function trackProductEvent(product, eventType = 'product_view', metadata = {}) {
+  if (!product) return null;
+  const productId = String(product.dbId || product.id || product.productId || '').trim();
+  if (!productId) return null;
+
+  return sendTrackingRpc({
+    targetId: productId,
+    slug: product.slug || productId,
+    title: product.title || product.name || 'Untitled Timepiece',
+    price: product.price ?? null,
+    eventType,
+    metadata: {
+      category: product.category || '',
+      brand: product.brand || '',
+      ...metadata,
+    },
+    dedupeMs: eventType === 'media_interact' ? 2000 : DEDUPE_WINDOW_MS,
+  });
+}
+
+/**
+ * Records non-product shopper journey milestones: 'page_view', 'filter_change', 'support_click', 'order_submitted'.
+ */
+export async function trackJourneyEvent(
+  eventType,
+  label,
+  targetToken,
+  metadata = {},
+  dedupeMs = DEDUPE_WINDOW_MS
+) {
+  const token = String(targetToken || label || eventType || '').trim();
+  if (!token) return null;
+  return sendTrackingRpc({
+    targetId: token,
+    slug: token,
+    title: label || token,
+    price: null,
+    eventType,
+    metadata,
+    dedupeMs,
+  });
+}
+
+const ROUTE_TITLES = {
+  home: 'Home Showcase',
+  collection: 'Collection Catalog',
+  cart: 'Shopping Bag',
+  checkout: 'Checkout Page',
+  signin: 'Sign In Page',
+  profile: 'Client Profile',
+  account: 'Client Account',
+};
+
+export async function trackPageView(routeView) {
+  if (!routeView || routeView === 'admin' || routeView === 'product') return null;
+  const title = ROUTE_TITLES[routeView] || `Page: ${routeView}`;
+  return trackJourneyEvent(
+    'page_view',
+    title,
+    `page:${routeView}`,
+    { route: routeView },
+    6000
+  );
 }
 
 /**

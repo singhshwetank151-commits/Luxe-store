@@ -54,6 +54,8 @@ import {
   aggregateProductViews,
   buildTrackingCsv,
   formatDurationCompact,
+  formatTrafficSourceLabel,
+  parseUserAgentDetails,
 } from '../src/lib/trackingSummary.js';
 
 const [sampleProduct] = setLiveCatalogProducts([
@@ -973,6 +975,126 @@ test('Discord category webhooks: enforces strict HTTPS Discord webhook URLs and 
     }).ok,
     false
   );
+});
+
+test('Detailed visitor tracking: detects OS/Instagram browser, builds funnel, scores intent, and keeps journey events out of products', () => {
+  assert.deepEqual(
+    parseUserAgentDetails('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Instagram 320.0.0.0'),
+    { osName: 'Android', browserName: 'Instagram App' }
+  );
+  assert.deepEqual(
+    parseUserAgentDetails('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) Version/17.4 Mobile/15E148 Safari/604.1'),
+    { osName: 'iOS', browserName: 'Safari' }
+  );
+  assert.equal(formatTrafficSourceLabel('l.instagram.com'), 'Instagram');
+  assert.equal(formatTrafficSourceLabel('internal', 'ig'), 'Instagram');
+
+  const rows = [
+    {
+      id: 'ev-1',
+      visitor_id: 'v_ig_guest_01',
+      session_id: 's_sess_1',
+      product_id: 'page:collection',
+      product_title: 'Collection Catalog',
+      event_type: 'page_view',
+      device_type: 'mobile',
+      os_name: 'Android',
+      browser_name: 'Instagram App',
+      screen_size: '390x844',
+      timezone_name: 'Asia/Kolkata',
+      language_code: 'en-IN',
+      entry_referrer: 'l.instagram.com',
+      page_path: '/collection',
+      viewed_at: '2026-12-19T08:00:00Z',
+    },
+    {
+      id: 'ev-2',
+      visitor_id: 'v_ig_guest_01',
+      session_id: 's_sess_1',
+      product_id: 'filter:brand:Michael Kors',
+      product_title: 'Brand: Michael Kors',
+      event_type: 'filter_change',
+      device_type: 'mobile',
+      os_name: 'Android',
+      browser_name: 'Instagram App',
+      entry_referrer: 'l.instagram.com',
+      page_path: '/collection',
+      viewed_at: '2026-12-19T08:00:10Z',
+    },
+    {
+      id: 'ev-3',
+      visitor_id: 'v_ig_guest_01',
+      session_id: 's_sess_1',
+      product_id: 'mk-runway-1',
+      product_title: 'Michael Kors Runway Blue',
+      product_price: 2999,
+      event_type: 'product_view',
+      duration_seconds: 55,
+      device_type: 'mobile',
+      os_name: 'Android',
+      browser_name: 'Instagram App',
+      entry_referrer: 'l.instagram.com',
+      page_path: '/product/mk-runway-1',
+      viewed_at: '2026-12-19T08:00:25Z',
+    },
+    {
+      id: 'ev-4',
+      visitor_id: 'v_ig_guest_01',
+      session_id: 's_sess_1',
+      product_id: 'mk-runway-1',
+      product_title: 'Michael Kors Runway Blue',
+      event_type: 'media_interact',
+      device_type: 'mobile',
+      metadata: { slide_index: 2, total_slides: 5, media_type: 'image' },
+      viewed_at: '2026-12-19T08:00:35Z',
+    },
+    {
+      id: 'ev-5',
+      visitor_id: 'v_ig_guest_01',
+      session_id: 's_sess_1',
+      product_id: 'mk-runway-1',
+      product_title: 'Michael Kors Runway Blue',
+      event_type: 'add_to_cart',
+      device_type: 'mobile',
+      viewed_at: '2026-12-19T08:01:05Z',
+    },
+    {
+      id: 'ev-6',
+      visitor_id: 'v_ig_guest_01',
+      session_id: 's_sess_1',
+      product_id: 'support:whatsapp',
+      product_title: 'WhatsApp Support',
+      event_type: 'support_click',
+      device_type: 'mobile',
+      viewed_at: '2026-12-19T08:01:20Z',
+    },
+  ];
+
+  const { summary, people, products } = aggregateProductViews(rows);
+  assert.equal(summary.totalEvents, 6);
+  assert.equal(summary.totalProductViews, 1);
+  assert.equal(summary.totalSessions, 1);
+  assert.equal(summary.totalMediaInteractions, 1);
+  assert.equal(summary.totalSupportClicks, 1);
+  assert.equal(summary.topSources[0].label, 'Instagram');
+  assert.equal(summary.topFilters[0].label, 'Brand: Michael Kors');
+  assert.equal(products.length, 1);
+  assert.equal(products[0].mediaInteractCount, 1);
+  assert.equal(products[0].bagRate, 100);
+
+  assert.equal(people.length, 1);
+  assert.equal(people[0].sourceLabel, 'Instagram');
+  assert.equal(people[0].osName, 'Android');
+  assert.equal(people[0].browserName, 'Instagram App');
+  assert.equal(people[0].intentTier, 'Hot Lead');
+  assert.ok(people[0].intentScore >= 60);
+  assert.equal(people[0].timeline.length, 6);
+  assert.deepEqual(people[0].filtersUsed, ['Brand: Michael Kors']);
+
+  const csv = buildTrackingCsv(people);
+  assert.ok(csv.includes('Sessions,Intent Score,OS,Browser'));
+  assert.ok(csv.includes('Instagram'));
+  assert.ok(csv.includes('Instagram App'));
 });
 
 

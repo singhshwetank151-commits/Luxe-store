@@ -19,7 +19,7 @@ import {
   filterCatalogProducts,
   getProductById,
 } from '../data/catalog';
-import { trackProductEvent } from '../lib/analytics';
+import { trackJourneyEvent, trackProductEvent } from '../lib/analytics';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import { CollectionSkeleton } from './PageSkeleton';
@@ -160,6 +160,15 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       setActivePhotoIndex(0);
       setMobileVisibleCount(MOBILE_PAGE_SIZE);
       railRef.current?.scrollTo({ top: 0 });
+      if (category && category !== 'All') {
+        trackJourneyEvent(
+          'filter_change',
+          `Category: ${category}`,
+          `filter:cat:${category}`,
+          { filter_type: 'category', value: category },
+          2500
+        );
+      }
     },
     [catalogProducts, selectedBrand]
   );
@@ -170,6 +179,15 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     setActivePhotoIndex(0);
     setMobileVisibleCount(MOBILE_PAGE_SIZE);
     railRef.current?.scrollTo({ top: 0 });
+    if (brand && brand !== 'All') {
+      trackJourneyEvent(
+        'filter_change',
+        `Brand: ${brand}`,
+        `filter:brand:${brand}`,
+        { filter_type: 'brand', value: brand },
+        2500
+      );
+    }
   }, []);
 
   const handleResetFilters = useCallback(() => {

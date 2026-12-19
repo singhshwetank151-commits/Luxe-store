@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth, useCart, useRouter } from '../context/storeHooks';
-import { trackProductEvent } from '../lib/analytics';
+import { trackJourneyEvent, trackProductEvent } from '../lib/analytics';
 import { formatInr } from '../lib/currency';
 import { isSupabaseConfigured, supabase, supabaseUrl } from '../lib/supabase';
 import {
@@ -519,6 +519,16 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
         customer: activeOrder.customer,
         items: activeOrder.items,
       });
+      trackJourneyEvent(
+        'order_submitted',
+        `Order ${activeOrder.orderNumber}`,
+        `order:${activeOrder.orderNumber}`,
+        {
+          amount: activeOrder.payableAmount,
+          items_count: Array.isArray(activeOrder.items) ? activeOrder.items.length : 1,
+        },
+        3000
+      );
       clearCart();
       setStep('confirmed');
       window.scrollTo({ top: 0, behavior: 'auto' });

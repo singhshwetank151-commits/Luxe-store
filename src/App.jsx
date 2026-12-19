@@ -5,6 +5,7 @@ import { CartProvider } from './context/CartContext';
 import { RouterProvider } from './context/RouterContext';
 import { useRouter, useCatalog } from './context/storeHooks';
 import { applyDocumentSeo } from './lib/seo';
+import { trackPageView } from './lib/analytics';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { PageLoader, TopProgressBar } from './components/PageLoader';
@@ -46,6 +47,10 @@ function AppRoutes() {
         : null;
     applyDocumentSeo(route, activeProduct);
   }, [route, products]);
+
+  useEffect(() => {
+    trackPageView(route.view);
+  }, [route.view]);
 
   useEffect(() => {
     const prefersReduced =

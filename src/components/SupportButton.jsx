@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Headphones, Mail, MessageCircle, Phone, X } from 'lucide-react';
+import { trackJourneyEvent } from '../lib/analytics';
 
 export function SupportButton({ hasMobileBottomBar = false }) {
   const [open, setOpen] = useState(false);
@@ -75,6 +76,15 @@ export function SupportButton({ hasMobileBottomBar = false }) {
             target="_blank"
             rel="noopener noreferrer"
             className="support-popover-link"
+            onClick={() =>
+              trackJourneyEvent(
+                'support_click',
+                'WhatsApp Support',
+                'support:whatsapp',
+                { channel: 'whatsapp' },
+                3000
+              )
+            }
           >
             <MessageCircle size={15} strokeWidth={1.8} />
             <span>WhatsApp Support</span>
@@ -82,6 +92,15 @@ export function SupportButton({ hasMobileBottomBar = false }) {
           <a
             href="mailto:store@luxestore.rz.pe"
             className="support-popover-link"
+            onClick={() =>
+              trackJourneyEvent(
+                'support_click',
+                'Email Support',
+                'support:email',
+                { channel: 'email' },
+                3000
+              )
+            }
           >
             <Mail size={15} strokeWidth={1.8} />
             <span>store@luxestore.rz.pe</span>
@@ -89,6 +108,15 @@ export function SupportButton({ hasMobileBottomBar = false }) {
           <a
             href="tel:+919194125878"
             className="support-popover-link"
+            onClick={() =>
+              trackJourneyEvent(
+                'support_click',
+                'Phone Support',
+                'support:phone',
+                { channel: 'phone' },
+                3000
+              )
+            }
           >
             <Phone size={15} strokeWidth={1.8} />
             <span>+91 91941 25878</span>

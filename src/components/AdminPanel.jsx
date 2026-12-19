@@ -537,10 +537,10 @@ export function AdminPanel() {
             supabase
               .from('product_views')
               .select(
-                'id, visitor_id, user_id, viewer_name, viewer_email, product_id, product_slug, product_title, product_price, event_type, duration_seconds, device_type, referrer_host, page_path, viewed_at'
+                'id, visitor_id, session_id, user_id, viewer_name, viewer_email, product_id, product_slug, product_title, product_price, event_type, duration_seconds, device_type, os_name, browser_name, screen_size, timezone_name, language_code, utm_source, utm_medium, utm_campaign, referrer_host, entry_referrer, page_path, metadata, viewed_at'
               )
               .order('viewed_at', { ascending: false })
-              .limit(500),
+              .limit(1000),
             supabase
               .from('category_discord_webhooks')
               .select('category_id, webhook_url, is_enabled, last_sent_at, last_status, last_error'),

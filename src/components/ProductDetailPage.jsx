@@ -30,6 +30,7 @@ export function ProductDetailPage({ productId }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [added, setAdded] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
+  const trackedSlidesRef = useRef(new Set());
 
   const activeVariantId = selectedVariantId || defaultVariant?.id || '';
   const cartEntry = useMemo(
@@ -76,11 +77,22 @@ export function ProductDetailPage({ productId }) {
       }
     };
 
-    trackProductEvent(product, 'product_view').then((id) => {
+    trackedSlidesRef.current.clear();
+
+    trackProductEvent(product, 'product_view', {
+      slides_count: Array.isArray(product.images) ? product.images.length : 1,
+      has_video: Boolean(product.videoUrl),
+    }).then((id) => {
       if (!cancelled) {
         viewId = id;
       }
     });
+
+    const heartbeatId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        flush();
+      }
+    }, 10000);
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -99,6 +111,7 @@ export function ProductDetailPage({ productId }) {
 
     return () => {
       cancelled = true;
+      window.clearInterval(heartbeatId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', flush);
       flush();
@@ -179,6 +192,19 @@ export function ProductDetailPage({ productId }) {
   const safeImageIndex =
     mediaSlides.length > 0 ? Math.min(activeImageIndex, mediaSlides.length - 1) : 0;
   const hasMultipleSlides = mediaSlides.length > 1;
+
+  useEffect(() => {
+    if (!product || safeImageIndex <= 0) return;
+    const key = `${product.id}:${safeImageIndex}`;
+    if (trackedSlidesRef.current.has(key)) return;
+    trackedSlidesRef.current.add(key);
+    const activeSlide = mediaSlides[safeImageIndex];
+    trackProductEvent(product, 'media_interact', {
+      slide_index: safeImageIndex + 1,
+      total_slides: mediaSlides.length,
+      media_type: activeSlide?.type || 'image',
+    });
+  }, [product, safeImageIndex, mediaSlides]);
 
   const handleAdd = () => {
     const res = addToCart(product.id, selectedVariantId);
