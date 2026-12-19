@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Download,
   Edit3,
   ExternalLink,
+  Eye,
+  History,
   Image as ImageIcon,
+  Minus,
   Plus,
   Search,
   Send,
@@ -17,6 +23,12 @@ import {
   X,
 } from 'lucide-react';
 import { formatInr } from '../../lib/currency';
+import {
+  buildInventoryCsv,
+  getDiscountPercent,
+  getNormalizedInventory,
+  summarizeAdminCatalog,
+} from '../../lib/inventorySummary';
 import { supabase } from '../../lib/supabase';
 import {
   ALLOWED_PROOF_MIME_TYPES,
@@ -1171,22 +1183,60 @@ function ProductEditorForm({
   );
 }
 
+const TX_LABELS = {
+  restock: 'Restock',
+  manual_adjustment: 'Manual edit',
+  adjustment: 'Manual edit',
+  order_reservation: 'Order hold',
+  order_release: 'Order released',
+  sale: 'Order sold',
+  initial: 'Initial stock',
+};
+
+function formatCatalogTimeAgo(iso) {
+  if (!iso) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
 function ProductCatalogCard({
   product,
+  engagement,
+  transactions = [],
+  discordWebhook,
   onEdit,
   onUpdated,
   setFeedback,
 }) {
-  const inv = Array.isArray(product.inventory) ? product.inventory[0] : product.inventory;
+  const inv = getNormalizedInventory(product);
   const photos = extractOrderedProductImages(product);
-  const [qty, setQty] = useState(String(inv?.available_quantity ?? 0));
-  const [threshold, setThreshold] = useState(String(inv?.low_stock_threshold ?? 3));
+  const [qty, setQty] = useState(String(inv.availableQuantity));
+  const [threshold, setThreshold] = useState(String(inv.lowStockThreshold));
   const [notes, setNotes] = useState('');
   const [savingStock, setSavingStock] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [busyAction, setBusyAction] = useState('');
 
-  const stockStatus = inv?.stock_status || (Number(inv?.available_quantity ?? 0) <= 0 ? 'out_of_stock' : 'in_stock');
+  const stockStatus = inv.stockStatus;
+  const stockValue = inv.availableQuantity * (Number(product.selling_price) || 0);
+  const discountPct = getDiscountPercent(product.selling_price, product.original_price);
+  const hasUnsavedStock =
+    String(qty) !== String(inv.availableQuantity) ||
+    String(threshold) !== String(inv.lowStockThreshold);
+  const lastUpdatedIso = inv.updatedAt || product.updated_at || product.created_at;
+
+  const stepQty = (delta) => {
+    const current = Math.max(0, Math.min(100000, Number.parseInt(qty, 10) || 0));
+    setQty(String(Math.max(0, Math.min(100000, current + delta))));
+  };
 
   const handleAdjustStock = async (e) => {
     e.preventDefault();
@@ -1330,18 +1380,36 @@ function ProductCatalogCard({
             )}
           </div>
           <div>
-            <div className="adm-row-title">{product.name}</div>
+            <div className="adm-row-title adm-person-title">
+              <span>{product.name}</span>
+              {discountPct > 0 && (
+                <span className="adm-pill adm-pill-confirmed">{discountPct}% off</span>
+              )}
+              {product.is_featured && <span className="adm-pill">Featured</span>}
+              {product.is_best_seller && <span className="adm-pill">Best seller</span>}
+              {product.is_new_arrival && <span className="adm-pill">New arrival</span>}
+            </div>
             <div className="adm-row-meta">
               SKU {product.sku} · {formatInr(product.selling_price)}
               {product.original_price && Number(product.original_price) > Number(product.selling_price)
                 ? ` (MRP ${formatInr(product.original_price)})`
                 : ''}{' '}
-              · {product.categories?.name || product.brand || 'Timepieces'}
+              · {product.brand || 'Luxe Store'} · {product.categories?.name || 'Uncategorized'}
+              {lastUpdatedIso ? ` · Updated ${formatCatalogTimeAgo(lastUpdatedIso)}` : ''}
             </div>
             <div className="adm-pill-row">
               <span className={`adm-pill adm-pill-${stockStatus}`}>
-                {stockStatus} ({inv?.available_quantity ?? 0})
+                {stockStatus === 'out_of_stock'
+                  ? 'Out of stock (0)'
+                  : `${stockStatus.replace(/_/g, ' ')} (${inv.availableQuantity})`}
               </span>
+              {inv.reservedQuantity > 0 && (
+                <span className="adm-pill adm-pill-pending">
+                  Reserved ({inv.reservedQuantity})
+                </span>
+              )}
+              <span className="adm-pill">Stock value {formatInr(stockValue)}</span>
+              <span className="adm-pill">Low at ≤ {inv.lowStockThreshold}</span>
               <span className={`adm-pill adm-pill-${product.status || 'active'}`}>
                 {product.status || 'active'}
               </span>
@@ -1352,6 +1420,15 @@ function ProductCatalogCard({
                 <span className="adm-pill adm-pill-with-icon">
                   <Video size={12} strokeWidth={1.6} />
                   <span>Video</span>
+                </span>
+              )}
+              {(engagement?.views > 0 || engagement?.bagAdds > 0) && (
+                <span className="adm-pill adm-pill-with-icon">
+                  <Eye size={12} strokeWidth={1.5} />
+                  <span>
+                    {engagement.views} {engagement.views === 1 ? 'view' : 'views'}
+                    {engagement.bagAdds > 0 ? ` · ${engagement.bagAdds} in bag` : ''}
+                  </span>
                 </span>
               )}
               {Number(product.total_sold || 0) > 0 && (
@@ -1366,6 +1443,15 @@ function ProductCatalogCard({
             <Edit3 size={15} strokeWidth={1.5} />
             <span>Edit</span>
           </button>
+          <a
+            href={`/product/${encodeURIComponent(product.slug || product.id)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="adm-secondary-btn"
+          >
+            <ExternalLink size={14} strokeWidth={1.5} />
+            <span>Live</span>
+          </a>
           <button
             type="button"
             className="adm-secondary-btn"
@@ -1382,6 +1468,14 @@ function ProductCatalogCard({
             onClick={handleToggleStatus}
           >
             {product.status === 'active' ? 'Hide' : 'Publish'}
+          </button>
+          <button
+            type="button"
+            className="adm-secondary-btn"
+            onClick={() => setDetailsOpen((prev) => !prev)}
+          >
+            {detailsOpen ? <ChevronUp size={14} strokeWidth={1.6} /> : <ChevronDown size={14} strokeWidth={1.6} />}
+            <span>{detailsOpen ? 'Hide log' : `Details${transactions.length > 0 ? ` (${transactions.length})` : ''}`}</span>
           </button>
           {confirmDelete ? (
             <div className="adm-confirm-inline">
@@ -1414,17 +1508,35 @@ function ProductCatalogCard({
         </div>
       </div>
 
-      <form className="adm-stock-form" onSubmit={handleAdjustStock}>
-        <label className="adm-field">
+      <form className="adm-stock-form adm-stock-form-detailed" onSubmit={handleAdjustStock}>
+        <div className="adm-field">
           <span>Available qty</span>
-          <input
-            type="number"
-            min={0}
-            max={100000}
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-          />
-        </label>
+          <div className="adm-qty-inline">
+            <button
+              type="button"
+              className="adm-mini-btn"
+              aria-label={`Decrease ${product.name} quantity`}
+              onClick={() => stepQty(-1)}
+            >
+              <Minus size={13} strokeWidth={1.8} />
+            </button>
+            <input
+              type="number"
+              min={0}
+              max={100000}
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+            />
+            <button
+              type="button"
+              className="adm-mini-btn"
+              aria-label={`Increase ${product.name} quantity`}
+              onClick={() => stepQty(1)}
+            >
+              <Plus size={13} strokeWidth={1.8} />
+            </button>
+          </div>
+        </div>
         <label className="adm-field">
           <span>Low threshold</span>
           <input
@@ -1439,15 +1551,101 @@ function ProductCatalogCard({
           <span>Stock adjustment note</span>
           <input
             type="text"
-            placeholder="Restock or physical count"
+            placeholder="Restock, supplier batch, or physical count..."
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
         </label>
-        <button type="submit" className="adm-primary-btn" disabled={savingStock}>
-          {savingStock ? 'Saving...' : 'Save stock'}
+        <button
+          type="submit"
+          className={`adm-primary-btn ${hasUnsavedStock ? 'adm-btn-pulse' : ''}`}
+          disabled={savingStock}
+        >
+          {savingStock ? 'Saving...' : hasUnsavedStock ? 'Save changes' : 'Save stock'}
         </button>
       </form>
+
+      {detailsOpen && (
+        <div className="adm-prod-details-drawer">
+          <div className="adm-prod-details-grid">
+            <div className="adm-prod-detail-block">
+              <span className="adm-insight-label">Catalog &amp; Merchandising Summary</span>
+              <p className="adm-prod-desc-preview">
+                {product.short_description || 'No short highlight set.'}
+              </p>
+              {product.full_description && (
+                <p className="adm-prod-desc-full">
+                  {product.full_description.slice(0, 320)}
+                  {product.full_description.length > 320 ? '…' : ''}
+                </p>
+              )}
+              <div className="adm-chip-cloud">
+                <span className="adm-pill">Slug: {product.slug || '—'}</span>
+                <span className="adm-pill">
+                  Added {product.created_at ? new Date(product.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '—'}
+                </span>
+                <span className="adm-pill">
+                  Discord:{' '}
+                  {discordWebhook?.is_enabled && discordWebhook?.webhook_url
+                    ? 'Connected'
+                    : discordWebhook?.webhook_url
+                      ? 'Paused'
+                      : 'Not configured'}
+                </span>
+              </div>
+
+              {photos.length > 0 && (
+                <div className="adm-mini-gallery-strip" aria-label="Uploaded product photos">
+                  {photos.map((url, idx) => (
+                    <a
+                      key={`${url}-${idx}`}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="adm-mini-gallery-thumb"
+                      title={`Open photo ${idx + 1}`}
+                    >
+                      <img src={url} alt="" loading="lazy" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="adm-prod-detail-block">
+              <span className="adm-insight-label">
+                <History size={12} strokeWidth={1.6} /> Recent Stock Movements ({transactions.length})
+              </span>
+              {transactions.length > 0 ? (
+                <div className="adm-tx-list">
+                  {transactions.slice(0, 8).map((tx) => {
+                    const delta = Number(tx.quantity_change || 0);
+                    return (
+                      <div key={tx.id} className="adm-tx-row">
+                        <div>
+                          <strong>
+                            {delta > 0 ? `+${delta}` : delta} units ({tx.previous_quantity ?? '?'} →{' '}
+                            {tx.new_quantity ?? '?'})
+                          </strong>
+                          <small>
+                            {TX_LABELS[tx.transaction_type] || tx.transaction_type || 'Adjustment'}
+                            {tx.notes ? ` · ${tx.notes}` : ''}
+                          </small>
+                        </div>
+                        <span className="adm-tabular">{formatCatalogTimeAgo(tx.created_at)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="adm-muted-note">
+                  No stock movement history recorded yet. Any stock update or order reservation will appear here.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </article>
   );
 }
@@ -1456,6 +1654,8 @@ export function AdminCatalogManager({
   products,
   categories,
   discordWebhooks = [],
+  productViews = [],
+  inventoryTransactions = [],
   initialFilter = 'all',
   autoOpenCreate = false,
   onUpdated,
@@ -1463,25 +1663,53 @@ export function AdminCatalogManager({
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState(initialFilter);
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [brandFilter, setBrandFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('newest');
   const [editorDraft, setEditorDraft] = useState(() =>
     autoOpenCreate ? createEmptyDraft(categories) : null
   );
 
+  const catalogStats = useMemo(
+    () => summarizeAdminCatalog(products, productViews, inventoryTransactions),
+    [products, productViews, inventoryTransactions]
+  );
+
+  const webhookByCatId = useMemo(() => {
+    const map = new Map();
+    for (const w of discordWebhooks || []) {
+      if (w?.category_id) map.set(w.category_id, w);
+    }
+    return map;
+  }, [discordWebhooks]);
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((prod) => {
-      const inv = Array.isArray(prod.inventory) ? prod.inventory[0] : prod.inventory;
-      const stockStatus = inv?.stock_status || 'in_stock';
-      const qty = Number(inv?.available_quantity ?? 0);
+    const list = products.filter((prod) => {
+      const inv = getNormalizedInventory(prod);
+      const photoCount = extractOrderedProductImages(prod).length;
 
       if (filter === 'active' && prod.status !== 'active') return false;
       if (filter === 'inactive' && prod.status !== 'inactive') return false;
       if (
         filter === 'low_stock' &&
-        stockStatus !== 'low_stock' &&
-        stockStatus !== 'out_of_stock' &&
-        qty > Number(inv?.low_stock_threshold ?? 3)
+        inv.stockStatus !== 'low_stock' &&
+        inv.stockStatus !== 'out_of_stock' &&
+        inv.availableQuantity > inv.lowStockThreshold
       ) {
+        return false;
+      }
+      if (filter === 'out_of_stock' && inv.availableQuantity > 0 && inv.stockStatus !== 'out_of_stock') {
+        return false;
+      }
+      if (filter === 'missing_media' && photoCount >= 2 && prod.video_url) {
+        return false;
+      }
+
+      if (categoryFilter !== 'all' && prod.category_id !== categoryFilter) {
+        return false;
+      }
+      if (brandFilter !== 'all' && (prod.brand || '') !== brandFilter) {
         return false;
       }
 
@@ -1491,10 +1719,62 @@ export function AdminCatalogManager({
       }`.toLowerCase();
       return hay.includes(q);
     });
-  }, [products, search, filter]);
+
+    return [...list].sort((a, b) => {
+      const invA = getNormalizedInventory(a);
+      const invB = getNormalizedInventory(b);
+      const valA = invA.availableQuantity * (Number(a.selling_price) || 0);
+      const valB = invB.availableQuantity * (Number(b.selling_price) || 0);
+      const viewsA = catalogStats.engagementByProductId.get(a.id)?.views || 0;
+      const viewsB = catalogStats.engagementByProductId.get(b.id)?.views || 0;
+
+      if (sortBy === 'stock_asc') {
+        return invA.availableQuantity - invB.availableQuantity;
+      }
+      if (sortBy === 'value_desc') {
+        return valB - valA;
+      }
+      if (sortBy === 'price_desc') {
+        return (Number(b.selling_price) || 0) - (Number(a.selling_price) || 0);
+      }
+      if (sortBy === 'price_asc') {
+        return (Number(a.selling_price) || 0) - (Number(b.selling_price) || 0);
+      }
+      if (sortBy === 'views_desc') {
+        return viewsB - viewsA;
+      }
+      if (sortBy === 'updated_desc') {
+        const tA = invA.updatedAt || a.updated_at || a.created_at || '';
+        const tB = invB.updatedAt || b.updated_at || b.created_at || '';
+        return tB > tA ? 1 : -1;
+      }
+      return (b.created_at || '') > (a.created_at || '') ? 1 : -1;
+    });
+  }, [products, search, filter, categoryFilter, brandFilter, sortBy, catalogStats.engagementByProductId]);
+
+  const handleExportInventoryCsv = () => {
+    if (filteredProducts.length === 0) {
+      setFeedback({ type: 'error', text: 'No products to export in current view.' });
+      return;
+    }
+    const csv = buildInventoryCsv(filteredProducts, productViews);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `luxe-store-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setFeedback({
+      type: 'success',
+      text: `Exported inventory CSV for ${filteredProducts.length} items.`,
+    });
+  };
 
   const handleOpenEdit = (prod) => {
-    const inv = Array.isArray(prod.inventory) ? prod.inventory[0] : prod.inventory;
+    const inv = getNormalizedInventory(prod);
     setEditorDraft({
       id: prod.id,
       name: prod.name || '',
@@ -1503,8 +1783,8 @@ export function AdminCatalogManager({
       categoryId: prod.category_id || '',
       sellingPrice: String(prod.selling_price ?? ''),
       originalPrice: prod.original_price != null ? String(prod.original_price) : '',
-      stockQuantity: String(inv?.available_quantity ?? 0),
-      lowStockThreshold: String(inv?.low_stock_threshold ?? 3),
+      stockQuantity: String(inv.availableQuantity),
+      lowStockThreshold: String(inv.lowStockThreshold),
       shortDescription: prod.short_description || '',
       fullDescription: prod.full_description || '',
       imageUrls: extractOrderedProductImages(prod),
@@ -1515,8 +1795,66 @@ export function AdminCatalogManager({
     });
   };
 
+  const { kpis } = catalogStats;
+
   return (
     <section className="adm-section" aria-label="Products and Inventory">
+      {/* Catalog & Inventory KPI Strip */}
+      <div className="adm-kpi-grid">
+        <article className="adm-kpi-card">
+          <span>Catalog products</span>
+          <strong>{kpis.totalProducts}</strong>
+          <small>
+            {kpis.activeProducts} active · {kpis.draftProducts} drafts
+          </small>
+        </article>
+        <article className="adm-kpi-card">
+          <span>Stock units &amp; value</span>
+          <strong>{kpis.totalUnitsAvailable} units</strong>
+          <small>
+            {formatInr(kpis.totalInventoryValue)} value
+            {kpis.totalUnitsReserved > 0 ? ` · ${kpis.totalUnitsReserved} reserved` : ''}
+          </small>
+        </article>
+        <article className="adm-kpi-card">
+          <span>Stock health</span>
+          <strong>{kpis.lowStockCount + kpis.outOfStockCount} alerts</strong>
+          <small>
+            {kpis.outOfStockCount} out of stock · {kpis.lowStockCount} low stock
+          </small>
+        </article>
+        <article className="adm-kpi-card">
+          <span>Media coverage</span>
+          <strong>{kpis.avgPhotosPerProduct} avg photos</strong>
+          <small>
+            {kpis.withVideoCount} with video · {kpis.missingMediaCount} need media
+          </small>
+        </article>
+      </div>
+
+      {/* Category Breakdown Strip */}
+      {catalogStats.categories.length > 0 && (
+        <div className="adm-cat-strip" aria-label="Inventory by category">
+          <button
+            type="button"
+            className={`adm-cat-chip ${categoryFilter === 'all' ? 'is-active' : ''}`}
+            onClick={() => setCategoryFilter('all')}
+          >
+            All categories ({kpis.totalProducts} · {kpis.totalUnitsAvailable} units)
+          </button>
+          {catalogStats.categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className={`adm-cat-chip ${categoryFilter === cat.id ? 'is-active' : ''}`}
+              onClick={() => setCategoryFilter((prev) => (prev === cat.id ? 'all' : cat.id))}
+            >
+              {cat.name} · {cat.count} ({cat.totalUnits} qty · {formatInr(cat.value)})
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="adm-toolbar">
         <div className="adm-search-wrap">
           <Search size={15} strokeWidth={1.5} />
@@ -1529,12 +1867,59 @@ export function AdminCatalogManager({
           />
         </div>
 
+        <select
+          className="adm-select"
+          aria-label="Filter by brand"
+          value={brandFilter}
+          onChange={(e) => setBrandFilter(e.target.value)}
+        >
+          <option value="all">All brands ({catalogStats.brands.length})</option>
+          {catalogStats.brands.map((brand) => (
+            <option key={brand} value={brand}>
+              {brand}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="adm-select"
+          aria-label="Sort products"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+        >
+          <option value="newest">Sort: Newest first</option>
+          <option value="stock_asc">Sort: Lowest stock first</option>
+          <option value="value_desc">Sort: Highest stock value</option>
+          <option value="price_desc">Sort: Price high to low</option>
+          <option value="price_asc">Sort: Price low to high</option>
+          <option value="views_desc">Sort: Most viewed</option>
+          <option value="updated_desc">Sort: Recently updated</option>
+        </select>
+
+        <button type="button" className="adm-secondary-btn" onClick={handleExportInventoryCsv}>
+          <Download size={15} strokeWidth={1.5} />
+          <span>Export CSV</span>
+        </button>
+
+        <button
+          type="button"
+          className="adm-primary-btn"
+          onClick={() => setEditorDraft(createEmptyDraft(categories))}
+        >
+          <Plus size={16} strokeWidth={1.5} />
+          <span>Add timepiece</span>
+        </button>
+      </div>
+
+      <div className="adm-toolbar">
         <div className="adm-filter-pills" role="tablist" aria-label="Product filters">
           {[
             { id: 'all', label: `All (${products.length})` },
-            { id: 'active', label: 'Active' },
-            { id: 'inactive', label: 'Drafts' },
-            { id: 'low_stock', label: 'Low stock' },
+            { id: 'active', label: `Active (${kpis.activeProducts})` },
+            { id: 'inactive', label: `Drafts (${kpis.draftProducts})` },
+            { id: 'low_stock', label: `Low stock (${kpis.lowStockCount + kpis.outOfStockCount})` },
+            { id: 'out_of_stock', label: `Out of stock (${kpis.outOfStockCount})` },
+            { id: 'missing_media', label: `Needs media (${kpis.missingMediaCount})` },
           ].map((item) => (
             <button
               key={item.id}
@@ -1548,15 +1933,9 @@ export function AdminCatalogManager({
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          className="adm-primary-btn"
-          onClick={() => setEditorDraft(createEmptyDraft(categories))}
-        >
-          <Plus size={16} strokeWidth={1.5} />
-          <span>Add timepiece</span>
-        </button>
+        <span className="adm-muted-note">
+          Showing {filteredProducts.length} of {products.length} products
+        </span>
       </div>
 
       {editorDraft && (
@@ -1576,12 +1955,15 @@ export function AdminCatalogManager({
 
       <div className="adm-stack">
         {filteredProducts.map((prod) => {
-          const inv = Array.isArray(prod.inventory) ? prod.inventory[0] : prod.inventory;
+          const inv = getNormalizedInventory(prod);
           const photoCount = extractOrderedProductImages(prod).length;
           return (
             <ProductCatalogCard
-              key={`${prod.id}-${prod.status}-${prod.selling_price}-${inv?.available_quantity ?? 0}-${photoCount}`}
+              key={`${prod.id}-${prod.status}-${prod.selling_price}-${inv.availableQuantity}-${inv.lowStockThreshold}-${photoCount}`}
               product={prod}
+              engagement={catalogStats.engagementByProductId.get(prod.id)}
+              transactions={catalogStats.transactionsByProductId.get(prod.id) || []}
+              discordWebhook={webhookByCatId.get(prod.category_id)}
               onEdit={handleOpenEdit}
               onUpdated={onUpdated}
               setFeedback={setFeedback}

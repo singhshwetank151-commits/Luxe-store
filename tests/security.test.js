@@ -57,6 +57,11 @@ import {
   formatTrafficSourceLabel,
   parseUserAgentDetails,
 } from '../src/lib/trackingSummary.js';
+import {
+  buildInventoryCsv,
+  getDiscountPercent,
+  summarizeAdminCatalog,
+} from '../src/lib/inventorySummary.js';
 
 const [sampleProduct] = setLiveCatalogProducts([
   {
@@ -1095,6 +1100,81 @@ test('Detailed visitor tracking: detects OS/Instagram browser, builds funnel, sc
   assert.ok(csv.includes('Sessions,Intent Score,OS,Browser'));
   assert.ok(csv.includes('Instagram'));
   assert.ok(csv.includes('Instagram App'));
+});
+
+test('Detailed Products & Stock summary: calculates stock valuation, category breakdown, engagement, and safe CSV export', () => {
+  assert.equal(getDiscountPercent(3000, 4000), 25);
+  assert.equal(getDiscountPercent(3000, 2500), 0);
+
+  const sampleCatalog = [
+    {
+      id: 'p1',
+      name: 'Michael Kors Runway Blue',
+      sku: 'MK-01',
+      brand: 'Michael Kors',
+      category_id: 'cat-ladies',
+      categories: { id: 'cat-ladies', name: "Ladies' Watches" },
+      status: 'active',
+      selling_price: 3000,
+      original_price: 4000,
+      total_sold: 4,
+      main_image_url: 'https://example.com/1.jpg',
+      video_url: 'https://example.com/v1.mp4',
+      product_images: [
+        { image_url: 'https://example.com/1.jpg' },
+        { image_url: 'https://example.com/2.jpg' },
+      ],
+      inventory: [{ available_quantity: 5, reserved_quantity: 1, low_stock_threshold: 2, stock_status: 'in_stock' }],
+    },
+    {
+      id: 'p2',
+      name: 'Aventus Elixir',
+      sku: 'CREED-01',
+      brand: 'Creed',
+      category_id: 'cat-perfume',
+      categories: { id: 'cat-perfume', name: 'Perfumes' },
+      status: 'inactive',
+      selling_price: 2500,
+      original_price: null,
+      total_sold: 0,
+      main_image_url: 'https://example.com/p.jpg',
+      video_url: null,
+      product_images: [],
+      inventory: [{ available_quantity: 0, reserved_quantity: 0, low_stock_threshold: 2, stock_status: 'out_of_stock' }],
+    },
+  ];
+
+  const views = [
+    { product_id: 'p1', event_type: 'product_view' },
+    { product_id: 'p1', event_type: 'lookbook_focus' },
+    { product_id: 'p1', event_type: 'add_to_cart' },
+    { product_id: 'page:home', event_type: 'page_view' },
+  ];
+
+  const txs = [
+    { id: 'tx1', product_id: 'p1', transaction_type: 'restock', quantity_change: 5, previous_quantity: 0, new_quantity: 5 },
+  ];
+
+  const res = summarizeAdminCatalog(sampleCatalog, views, txs);
+  assert.equal(res.kpis.totalProducts, 2);
+  assert.equal(res.kpis.activeProducts, 1);
+  assert.equal(res.kpis.draftProducts, 1);
+  assert.equal(res.kpis.totalUnitsAvailable, 5);
+  assert.equal(res.kpis.totalUnitsReserved, 1);
+  assert.equal(res.kpis.totalInventoryValue, 15000);
+  assert.equal(res.kpis.outOfStockCount, 1);
+  assert.equal(res.kpis.withVideoCount, 1);
+  assert.equal(res.kpis.missingMediaCount, 1);
+  assert.equal(res.categories.length, 2);
+  assert.deepEqual(res.brands, ['Creed', 'Michael Kors']);
+  assert.equal(res.engagementByProductId.get('p1').views, 2);
+  assert.equal(res.engagementByProductId.get('p1').bagAdds, 1);
+  assert.equal(res.transactionsByProductId.get('p1').length, 1);
+
+  const invCsv = buildInventoryCsv(sampleCatalog, views);
+  assert.ok(invCsv.includes('Product Name,SKU,Brand,Category,Status,Selling Price (INR)'));
+  assert.ok(invCsv.includes('MK-01,Michael Kors'));
+  assert.ok(invCsv.includes('25%,5,1,2,in_stock,15000,4,2,Yes,2,1'));
 });
 
 

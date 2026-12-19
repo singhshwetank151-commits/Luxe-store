@@ -321,6 +321,7 @@ export function AdminPanel() {
   const [orders, setOrders] = useState([]);
   const [verifications, setVerifications] = useState([]);
   const [adminProducts, setAdminProducts] = useState([]);
+  const [inventoryTransactions, setInventoryTransactions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [discordWebhooks, setDiscordWebhooks] = useState([]);
   const [storeSettings, setStoreSettings] = useState(null);
@@ -490,6 +491,7 @@ export function AdminPanel() {
           auditRes,
           viewsRes,
           webhooksRes,
+          invTxRes,
         ] = await withNetworkGuard(
           Promise.all([
             supabase.rpc('admin_get_dashboard_analytics'),
@@ -510,10 +512,10 @@ export function AdminPanel() {
             supabase
               .from('products')
               .select(
-                'id, name, slug, sku, category_id, brand, short_description, full_description, selling_price, original_price, main_image_url, video_url, status, total_sold, created_at, categories(id, name, slug), inventory(id, available_quantity, low_stock_threshold, stock_status), product_images(id, image_url, alt_text, display_order, is_primary)'
+                'id, name, slug, sku, category_id, brand, short_description, full_description, selling_price, original_price, main_image_url, video_url, status, total_sold, is_featured, is_new_arrival, is_best_seller, created_at, updated_at, categories(id, name, slug), inventory(id, available_quantity, reserved_quantity, low_stock_threshold, stock_status, updated_at), product_images(id, image_url, alt_text, display_order, is_primary)'
               )
               .order('created_at', { ascending: false })
-              .limit(80),
+              .limit(200),
             supabase
               .from('categories')
               .select('id, name, slug, is_active')
@@ -544,6 +546,13 @@ export function AdminPanel() {
             supabase
               .from('category_discord_webhooks')
               .select('category_id, webhook_url, is_enabled, last_sent_at, last_status, last_error'),
+            supabase
+              .from('inventory_transactions')
+              .select(
+                'id, product_id, transaction_type, quantity_change, previous_quantity, new_quantity, notes, order_id, created_at'
+              )
+              .order('created_at', { ascending: false })
+              .limit(200),
           ]),
           15000
         );
@@ -570,6 +579,9 @@ export function AdminPanel() {
         if (settingsRes.data) setStoreSettings(settingsRes.data);
         if (webhooksRes && !webhooksRes.error && Array.isArray(webhooksRes.data)) {
           setDiscordWebhooks(webhooksRes.data);
+        }
+        if (invTxRes && !invTxRes.error && Array.isArray(invTxRes.data)) {
+          setInventoryTransactions(invTxRes.data);
         }
 
         if (viewsRes.error) {
@@ -1603,6 +1615,8 @@ export function AdminPanel() {
             products={adminProducts}
             categories={categories}
             discordWebhooks={discordWebhooks}
+            productViews={productViews}
+            inventoryTransactions={inventoryTransactions}
             initialFilter={catalogFilterJump}
             autoOpenCreate={autoOpenCreateProduct}
             onUpdated={handleCatalogMutated}
