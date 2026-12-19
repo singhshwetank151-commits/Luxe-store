@@ -25,6 +25,7 @@ import { CollectionSkeleton } from './PageSkeleton';
 import './RunwayLookbook.css';
 
 const MAX_LOOKS = 24;
+const MOBILE_PAGE_SIZE = 16;
 
 function handleWatchImageError(e) {
   const img = e.currentTarget;
@@ -92,6 +93,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   const [cartError, setCartError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedBrand, setSelectedBrand] = useState('All');
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(MOBILE_PAGE_SIZE);
 
   const railRef = useRef(null);
   const timersRef = useRef(new Map());
@@ -155,6 +157,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       }
       setActiveIndex(0);
       setActivePhotoIndex(0);
+      setMobileVisibleCount(MOBILE_PAGE_SIZE);
       railRef.current?.scrollTo({ top: 0 });
     },
     [catalogProducts, selectedBrand]
@@ -164,6 +167,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     setSelectedBrand(brand);
     setActiveIndex(0);
     setActivePhotoIndex(0);
+    setMobileVisibleCount(MOBILE_PAGE_SIZE);
     railRef.current?.scrollTo({ top: 0 });
   }, []);
 
@@ -172,6 +176,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     setSelectedBrand('All');
     setActiveIndex(0);
     setActivePhotoIndex(0);
+    setMobileVisibleCount(MOBILE_PAGE_SIZE);
     railRef.current?.scrollTo({ top: 0 });
   }, []);
 
@@ -419,13 +424,11 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       <div className="rlb-mobile-grid-view">
         <header className="rlb-mgrid-header">
           <div className="rlb-mgrid-head-row">
-            <span className="rlb-mgrid-eyebrow">Collection</span>
+            <h1 className="rlb-mgrid-heading">Curated collection</h1>
             <span className="rlb-mgrid-count">
               {filteredProducts.length} {filteredProducts.length === 1 ? 'piece' : 'pieces'}
             </span>
           </div>
-          <h1 className="rlb-mgrid-heading">Curated collection</h1>
-          <div className="rlb-mgrid-rule" aria-hidden="true" />
         </header>
 
         <div className="rlb-mgrid-filters" role="tablist" aria-label="Filter collection by category">
@@ -473,7 +476,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         )}
 
         <div className="rlb-mgrid">
-          {filteredProducts.map((product, index) => {
+          {filteredProducts.slice(0, mobileVisibleCount).map((product, index) => {
             const cartEntry = cartEntryByProductId.get(product.id);
             const qtyInCart = cartEntry?.quantity || 0;
             const photoCount = getProductImages(product, product.image).length;
@@ -485,10 +488,6 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                 onClick={() => navigate(`/product/${product.id}`)}
               >
                 <div className="rlb-mgrid-square">
-                  <span className="rlb-mgrid-index" aria-hidden="true">
-                    {String(index + 1).padStart(2, '0')}
-                  </span>
-
                   {(photoCount > 1 || product.videoUrl) && (
                     <span
                       className="rlb-mgrid-photos"
@@ -558,11 +557,12 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                     loading={index < 6 ? 'eager' : 'lazy'}
                     onError={handleWatchImageError}
                   />
-                  <div className="rlb-mgrid-shadow" aria-hidden="true" />
                 </div>
 
                 <div className="rlb-mgrid-info">
-                  <span className="rlb-mgrid-cat">{product.category}</span>
+                  <span className="rlb-mgrid-cat">
+                    {String(index + 1).padStart(2, '0')} · {product.category}
+                  </span>
                   <h2 className="rlb-mgrid-title">{product.title}</h2>
                   <div className="rlb-mgrid-foot">
                     <span className="rlb-mgrid-price">{product.formattedPrice}</span>
@@ -575,6 +575,18 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
             );
           })}
         </div>
+
+        {filteredProducts.length > mobileVisibleCount && (
+          <div className="rlb-mgrid-more-wrap">
+            <button
+              type="button"
+              className="rlb-mgrid-more-btn"
+              onClick={() => setMobileVisibleCount((c) => c + MOBILE_PAGE_SIZE)}
+            >
+              Show more ({filteredProducts.length - mobileVisibleCount} left)
+            </button>
+          </div>
+        )}
 
         {cartError && (
           <div className="rlb-mgrid-toast" role="alert">

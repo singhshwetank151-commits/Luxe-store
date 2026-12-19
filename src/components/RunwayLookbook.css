@@ -900,46 +900,34 @@
   .rlb-mobile-grid-view {
     display: block;
     width: 100%;
-    padding: calc(72px + env(safe-area-inset-top)) 16px calc(84px + env(safe-area-inset-bottom));
+    padding: calc(66px + env(safe-area-inset-top)) 14px calc(84px + env(safe-area-inset-bottom));
   }
 
   .rlb-mgrid-header {
-    padding: 4px 0 16px;
+    padding: 2px 0 12px;
   }
 
   .rlb-mgrid-head-row {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
-    margin-bottom: 8px;
-  }
-
-  .rlb-mgrid-eyebrow {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-muted);
+    gap: 12px;
   }
 
   .rlb-mgrid-count {
     font-size: 12px;
-    font-weight: 400;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text-muted);
+    white-space: nowrap;
   }
 
   .rlb-mgrid-heading {
     font-family: var(--font-serif);
     font-weight: 400;
-    font-size: 28px;
+    font-size: 24px;
     line-height: 1.15;
     color: var(--rlb-cream);
-  }
-
-  .rlb-mgrid-rule {
-    width: 40px;
-    height: 1px;
-    margin-top: 12px;
-    background-color: var(--rlb-red);
   }
 
   .rlb-mgrid-filters {
@@ -984,11 +972,17 @@
     flex: 1;
     min-width: 0;
     width: 100%;
-    height: 38px;
-    padding: 0 12px;
+    height: 36px;
+    line-height: 36px;
+    padding: 0 32px 0 12px;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-strong);
     background-color: var(--rlb-bg-dark);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23fff0dc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    appearance: none;
+    -webkit-appearance: none;
     color: var(--rlb-cream);
     color-scheme: dark;
     font-family: var(--font-sans);
@@ -999,14 +993,14 @@
 
   .rlb-mgrid-pill {
     flex-shrink: 0;
-    height: 36px;
-    padding: 0 12px;
+    height: 32px;
+    padding: 0 11px;
     border-radius: var(--radius-control);
     background-color: var(--rlb-bg-dark);
     border: 1px solid var(--rlb-border);
     color: var(--rlb-cream-muted);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
     cursor: pointer;
     transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), border-color 160ms var(--ease-out);
@@ -1047,7 +1041,7 @@
     position: relative;
     width: 100%;
     aspect-ratio: 1 / 1;
-    padding: 4px;
+    padding: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1117,23 +1111,38 @@
   .rlb-mgrid-img {
     position: relative;
     z-index: 2;
-    max-width: 94%;
-    max-height: 92%;
-    width: auto;
-    height: auto;
-    object-fit: contain;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: cover;
     display: block;
-    filter: drop-shadow(0 10px 16px rgba(18, 2, 4, 0.45));
   }
 
-  .rlb-mgrid-shadow {
-    position: absolute;
-    bottom: 6px;
-    width: 60%;
-    height: 10px;
-    border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(16, 1, 3, 0.5) 0%, rgba(16, 1, 3, 0) 75%);
-    pointer-events: none;
+  .rlb-mgrid-more-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 20px 0 4px;
+  }
+
+  .rlb-mgrid-more-btn {
+    width: 100%;
+    max-width: 320px;
+    height: 44px;
+    border-radius: var(--radius-control);
+    background-color: var(--rlb-bg-dark);
+    border: 1px solid var(--border-strong);
+    color: var(--rlb-cream);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+
+  .rlb-mgrid-more-btn:active {
+    background-color: var(--rlb-cream);
+    color: #360409;
   }
 
   .rlb-mgrid-info {

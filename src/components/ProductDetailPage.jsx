@@ -28,6 +28,7 @@ export function ProductDetailPage({ productId }) {
   const [selectedVariantId, setSelectedVariantId] = useState(defaultVariant?.id || '');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [added, setAdded] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
 
   const activeVariantId = selectedVariantId || defaultVariant?.id || '';
   const cartEntry = useMemo(
@@ -118,6 +119,24 @@ export function ProductDetailPage({ productId }) {
     }
     return slides;
   }, [galleryImages, product?.videoUrl]);
+
+  const parsedSpecs = useMemo(() => {
+    const list = Array.isArray(product?.specs) ? product.specs : [];
+    return list.map((raw) => {
+      const text = String(raw || '').trim();
+      const idx = text.indexOf(':');
+      if (idx > 0 && idx < 42) {
+        return {
+          raw: text,
+          label: text.slice(0, idx).trim(),
+          value: text.slice(idx + 1).trim(),
+        };
+      }
+      return { raw: text, label: '', value: text };
+    });
+  }, [product?.specs]);
+
+  const hasLongDescription = String(product?.description || '').length > 220;
 
   if (!product && catalogLoading) {
     return <ProductDetailSkeleton />;
@@ -272,12 +291,26 @@ export function ProductDetailPage({ productId }) {
           </div>
 
           <div className="pdp-info">
-            <span className="pdp-category">{product.category}</span>
+            <div className="pdp-top-meta">
+              <span className="pdp-category">{product.subtitle || product.category}</span>
+              <p className="pdp-price">{product.formattedPrice}</p>
+            </div>
             <h1 className="pdp-title">{product.title}</h1>
-            <p className="pdp-subtitle">{product.subtitle}</p>
-            <p className="pdp-price">{product.formattedPrice}</p>
 
-            <p className="pdp-description">{product.description}</p>
+            <div className="pdp-desc-wrap">
+              <p className={`pdp-description ${hasLongDescription && !descExpanded ? 'is-clamped' : ''}`}>
+                {product.description}
+              </p>
+              {hasLongDescription && (
+                <button
+                  type="button"
+                  className="pdp-desc-toggle"
+                  onClick={() => setDescExpanded((prev) => !prev)}
+                >
+                  {descExpanded ? 'Show less' : 'Read full description'}
+                </button>
+              )}
+            </div>
 
             {product.variants?.length > 0 && (
               <div className="pdp-variants">
@@ -358,11 +391,25 @@ export function ProductDetailPage({ productId }) {
               </button>
             </div>
 
-            <ul className="pdp-specs">
-              {product.specs.map((spec) => (
-                <li key={spec}>{spec}</li>
-              ))}
-            </ul>
+            {parsedSpecs.length > 0 && (
+              <section className="pdp-specs-section" aria-label="Product specifications">
+                <h2 className="pdp-specs-heading">Specifications</h2>
+                <dl className="pdp-specs-grid">
+                  {parsedSpecs.map((spec) => (
+                    <div key={spec.raw} className="pdp-spec-tile">
+                      {spec.label ? (
+                        <>
+                          <dt className="pdp-spec-label">{spec.label}</dt>
+                          <dd className="pdp-spec-value">{spec.value}</dd>
+                        </>
+                      ) : (
+                        <dd className="pdp-spec-value">{spec.value}</dd>
+                      )}
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
           </div>
         </div>
       </div>

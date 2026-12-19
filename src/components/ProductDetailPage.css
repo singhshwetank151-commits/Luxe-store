@@ -1,6 +1,7 @@
 .pdp-page {
   min-height: 100dvh;
   width: 100%;
+  overflow-x: clip;
   background-color: var(--bg-page);
   color: var(--text-primary);
   padding: 96px 32px 64px;
@@ -8,6 +9,8 @@
 
 .pdp-container {
   max-width: 1180px;
+  width: 100%;
+  min-width: 0;
   margin: 0 auto;
 }
 
@@ -40,9 +43,14 @@
 
 .pdp-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 48px;
-  align-items: center;
+  align-items: start;
+}
+
+.pdp-gallery,
+.pdp-info {
+  min-width: 0;
 }
 
 .pdp-gallery {
@@ -177,41 +185,68 @@
   font-weight: 500;
 }
 
+.pdp-top-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
 .pdp-category {
   display: inline-block;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
-  margin-bottom: 8px;
 }
 
 .pdp-title {
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: clamp(28px, 3vw, 40px);
-  line-height: 1.15;
-  margin-bottom: 8px;
-}
-
-.pdp-subtitle {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin-bottom: 16px;
+  font-size: clamp(24px, 2.8vw, 36px);
+  line-height: 1.18;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
 }
 
 .pdp-price {
-  font-size: 24px;
-  font-weight: 500;
+  font-size: 22px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  margin-bottom: 24px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.pdp-desc-wrap {
+  margin-bottom: 20px;
 }
 
 .pdp-description {
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.62;
   color: var(--text-secondary);
   white-space: pre-line;
-  margin-bottom: 24px;
+  overflow-wrap: anywhere;
+}
+
+.pdp-description.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pdp-desc-toggle {
+  margin-top: 8px;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .pdp-label {
@@ -378,20 +413,51 @@
   background-color: var(--surface-raised);
 }
 
-.pdp-specs {
-  list-style: none;
+.pdp-specs-section {
   border-top: 1px solid var(--border-hairline);
-  padding-top: 20px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
-  font-size: 13px;
-  color: var(--text-secondary);
+  padding-top: 18px;
 }
 
-.pdp-specs li::before {
-  content: '— ';
-  color: var(--accent);
+.pdp-specs-heading {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.pdp-specs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.pdp-spec-tile {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: var(--surface-deep);
+  border: 1px solid var(--border-hairline);
+}
+
+.pdp-spec-label {
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.pdp-spec-value {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .pdp-not-found {
@@ -406,45 +472,56 @@
   }
 
   .pdp-grid {
-    grid-template-columns: 1fr;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
 
   .pdp-media {
-    min-height: 280px;
-    padding: 24px;
+    min-height: 260px;
+    padding: 18px;
   }
 
   .pdp-img {
-    max-height: 240px;
-  }
-
-  .pdp-specs {
-    grid-template-columns: 1fr;
+    max-height: 230px;
   }
 }
 
 @media (max-width: 767px) {
   .pdp-page {
-    padding: calc(76px + env(safe-area-inset-top)) 16px calc(108px + env(safe-area-inset-bottom));
+    padding: calc(68px + env(safe-area-inset-top)) 14px calc(98px + env(safe-area-inset-bottom));
   }
 
   .pdp-back-btn {
-    min-height: 40px;
-    margin-bottom: 16px;
+    min-height: 36px;
+    margin-bottom: 10px;
   }
 
   .pdp-media {
-    min-height: 240px;
-    padding: 20px;
+    min-height: 210px;
+    padding: 12px;
   }
 
   .pdp-img {
-    max-height: 220px;
+    max-height: 200px;
+  }
+
+  .pdp-thumb-btn {
+    width: 54px;
+    height: 54px;
+  }
+
+  .pdp-title {
+    font-size: 20px;
+    line-height: 1.24;
+    margin-bottom: 10px;
+  }
+
+  .pdp-price {
+    font-size: 19px;
   }
 
   .pdp-variant-btn {
-    height: 44px;
+    height: 40px;
   }
 
   .pdp-actions {
