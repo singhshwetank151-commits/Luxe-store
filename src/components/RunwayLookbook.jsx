@@ -21,6 +21,7 @@ import {
 } from '../data/catalog';
 import { trackProductEvent } from '../lib/analytics';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import { CollectionSkeleton } from './PageSkeleton';
 import './RunwayLookbook.css';
 
@@ -267,10 +268,6 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
 
   const safePhotoIndex =
     activeMediaSlides.length > 0 ? Math.min(activePhotoIndex, activeMediaSlides.length - 1) : 0;
-  const activeSlide = activeMediaSlides[safePhotoIndex] || {
-    type: 'image',
-    url: FALLBACK_WATCH_IMAGE,
-  };
 
   const handlePrevPhoto = useCallback(() => {
     if (activeMediaSlides.length <= 1) return;
@@ -281,6 +278,12 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     if (activeMediaSlides.length <= 1) return;
     setActivePhotoIndex((prev) => (prev + 1) % activeMediaSlides.length);
   }, [activeMediaSlides.length]);
+
+  const showcaseSwipe = useHorizontalSwipe({
+    enabled: activeMediaSlides.length > 1,
+    onNext: handleNextPhoto,
+    onPrev: handlePrevPhoto,
+  });
 
   // Scoped keyboard navigation: Up/Down switches watch, Left/Right switches media
   const handleKeyDown = useCallback(
@@ -659,7 +662,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         <div className="rlb-showcase" aria-live="polite">
           {/* Left: Crisp Single Watch Frame + Multi-Photo Gallery */}
           <div className="rlb-gallery-col">
-            <div className="rlb-image-frame">
+            <div className="rlb-image-frame" {...showcaseSwipe.handlers}>
               {activeMediaSlides.length > 1 && (
                 <>
                   <button
@@ -684,35 +687,55 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
                 </>
               )}
 
-              {activeSlide.type === 'video' ? (
-                <video
-                  key={`${featuredProduct?.id || activeLook.id}-video`}
-                  src={activeSlide.url}
-                  poster={featuredProduct?.image || undefined}
-                  controls
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  className="rlb-main-video"
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="rlb-image-trigger"
-                  aria-label={`Open ${featuredProduct?.title || activeLook.title} details`}
-                  onClick={() => featuredProduct && navigate(`/product/${featuredProduct.id}`)}
+              <div className="rlb-carousel-viewport">
+                <div
+                  className={`rlb-carousel-track ${showcaseSwipe.isDragging ? 'is-dragging' : ''}`}
+                  style={{
+                    transform: `translate3d(calc(-${safePhotoIndex * 100}% + ${showcaseSwipe.dragOffsetX}px), 0, 0)`,
+                  }}
                 >
-                  <img
-                    key={`${featuredProduct?.id || activeLook.id}-${activeSlide.url}`}
-                    src={activeSlide.url}
-                    alt={`${featuredProduct?.title || activeLook.title} — photo ${safePhotoIndex + 1}`}
-                    className="rlb-main-img"
-                    draggable={false}
-                    onError={handleWatchImageError}
-                  />
-                </button>
-              )}
+                  {(activeMediaSlides.length > 0
+                    ? activeMediaSlides
+                    : [{ type: 'image', url: FALLBACK_WATCH_IMAGE }]
+                  ).map((slide, idx) => (
+                    <div
+                      key={`${featuredProduct?.id || activeLook.id}-${slide.type}-${slide.url}-${idx}`}
+                      className="rlb-carousel-slide"
+                    >
+                      {slide.type === 'video' ? (
+                        <video
+                          src={slide.url}
+                          poster={featuredProduct?.image || undefined}
+                          controls
+                          autoPlay={idx === safePhotoIndex}
+                          muted
+                          loop
+                          playsInline
+                          className="rlb-main-video"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="rlb-image-trigger"
+                          aria-label={`Open ${featuredProduct?.title || activeLook.title} details`}
+                          onClick={() => {
+                            if (showcaseSwipe.wasSwipedRef.current) return;
+                            if (featuredProduct) navigate(`/product/${featuredProduct.id}`);
+                          }}
+                        >
+                          <img
+                            src={slide.url}
+                            alt={`${featuredProduct?.title || activeLook.title} — photo ${idx + 1}`}
+                            className="rlb-main-img"
+                            draggable={false}
+                            onError={handleWatchImageError}
+                          />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
               <div className="rlb-floor-shadow" aria-hidden="true" />
             </div>
 

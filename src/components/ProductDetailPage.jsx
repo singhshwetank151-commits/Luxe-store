@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Play, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import { ProductDetailSkeleton } from './PageSkeleton';
 import './ProductDetailPage.css';
 
@@ -138,6 +139,25 @@ export function ProductDetailPage({ productId }) {
 
   const hasLongDescription = String(product?.description || '').length > 220;
 
+  const stepImage = useCallback(
+    (delta) => {
+      if (mediaSlides.length <= 1) return;
+      setActiveImageIndex(
+        (prev) => (prev + delta + mediaSlides.length) % mediaSlides.length
+      );
+    },
+    [mediaSlides.length]
+  );
+
+  const handleNextSlide = useCallback(() => stepImage(1), [stepImage]);
+  const handlePrevSlide = useCallback(() => stepImage(-1), [stepImage]);
+
+  const swipe = useHorizontalSwipe({
+    enabled: mediaSlides.length > 1,
+    onNext: handleNextSlide,
+    onPrev: handlePrevSlide,
+  });
+
   if (!product && catalogLoading) {
     return <ProductDetailSkeleton />;
   }
@@ -158,18 +178,7 @@ export function ProductDetailPage({ productId }) {
 
   const safeImageIndex =
     mediaSlides.length > 0 ? Math.min(activeImageIndex, mediaSlides.length - 1) : 0;
-  const currentSlide = mediaSlides[safeImageIndex] || {
-    type: 'image',
-    url: product.image || FALLBACK_WATCH_IMAGE,
-  };
   const hasMultipleSlides = mediaSlides.length > 1;
-
-  const stepImage = (delta) => {
-    if (mediaSlides.length <= 1) return;
-    setActiveImageIndex(
-      (prev) => (prev + delta + mediaSlides.length) % mediaSlides.length
-    );
-  };
 
   const handleAdd = () => {
     const res = addToCart(product.id, selectedVariantId);
@@ -200,6 +209,7 @@ export function ProductDetailPage({ productId }) {
             <div
               className="pdp-media"
               tabIndex={hasMultipleSlides ? 0 : undefined}
+              {...swipe.handlers}
               onKeyDown={(e) => {
                 if (!hasMultipleSlides) return;
                 if (e.target instanceof HTMLMediaElement || e.target?.closest?.('video')) {
@@ -214,26 +224,45 @@ export function ProductDetailPage({ productId }) {
                 }
               }}
             >
-              {currentSlide.type === 'video' ? (
-                <video
-                  key={currentSlide.url}
-                  src={currentSlide.url}
-                  poster={product.image || undefined}
-                  controls
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  className="pdp-video"
-                />
-              ) : (
-                <img
-                  src={currentSlide.url}
-                  alt={`${product.title}${hasMultipleSlides ? ` — media ${safeImageIndex + 1} of ${mediaSlides.length}` : ''}`}
-                  className="pdp-img"
-                  onError={handleWatchImgError}
-                />
-              )}
+              <div className="pdp-carousel-viewport">
+                <div
+                  className={`pdp-carousel-track ${swipe.isDragging ? 'is-dragging' : ''}`}
+                  style={{
+                    transform: `translate3d(calc(-${safeImageIndex * 100}% + ${swipe.dragOffsetX}px), 0, 0)`,
+                  }}
+                >
+                  {(mediaSlides.length > 0
+                    ? mediaSlides
+                    : [{ type: 'image', url: product.image || FALLBACK_WATCH_IMAGE }]
+                  ).map((slide, idx) => (
+                    <div
+                      key={`${slide.type}-${slide.url}-${idx}`}
+                      className="pdp-carousel-slide"
+                    >
+                      {slide.type === 'video' ? (
+                        <video
+                          src={slide.url}
+                          poster={product.image || undefined}
+                          controls
+                          autoPlay={idx === safeImageIndex}
+                          muted
+                          loop
+                          playsInline
+                          className="pdp-video"
+                        />
+                      ) : (
+                        <img
+                          src={slide.url}
+                          alt={`${product.title}${hasMultipleSlides ? ` — media ${idx + 1} of ${mediaSlides.length}` : ''}`}
+                          className="pdp-img"
+                          draggable={false}
+                          onError={handleWatchImgError}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
 
               {hasMultipleSlides && (
                 <>
