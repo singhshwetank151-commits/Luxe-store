@@ -304,24 +304,30 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                     </div>
                   )}
 
-                  {isCheckout ? (
-                    <button
-                      type="submit"
-                      form="luxe-fullscreen-checkout"
-                      disabled={isSubmitting}
-                      className="cp-primary-btn cp-full-btn"
-                    >
-                      {isSubmitting ? 'Validating...' : 'Place reservation'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="cp-primary-btn cp-full-btn"
-                      onClick={() => navigate('/checkout')}
-                    >
-                      Proceed to checkout
-                    </button>
-                  )}
+                  <div className="cp-sticky-cta-bar">
+                    <div className="cp-sticky-total">
+                      <span>Total</span>
+                      <strong>{formatInr(subtotal)}</strong>
+                    </div>
+                    {isCheckout ? (
+                      <button
+                        type="submit"
+                        form="luxe-fullscreen-checkout"
+                        disabled={isSubmitting}
+                        className="cp-primary-btn cp-full-btn"
+                      >
+                        {isSubmitting ? 'Validating...' : 'Place reservation'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="cp-primary-btn cp-full-btn"
+                        onClick={() => navigate('/checkout')}
+                      >
+                        Proceed to checkout
+                      </button>
+                    )}
+                  </div>
 
                   <div className="cp-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />

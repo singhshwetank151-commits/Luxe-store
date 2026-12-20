@@ -679,20 +679,6 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                     </label>
 
                     <label className="chk-field">
-                      <span>Email address</span>
-                      <input
-                        type="email"
-                        required
-                        maxLength={160}
-                        autoComplete="email"
-                        readOnly={Boolean(user?.email)}
-                        placeholder="client@example.com"
-                        value={user?.email || customerEmail}
-                        onChange={(e) => setCustomerEmail(e.target.value)}
-                      />
-                    </label>
-
-                    <label className="chk-field">
                       <span>Mobile number</span>
                       <input
                         type="tel"
@@ -705,17 +691,17 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       />
                     </label>
 
-                    <label className="chk-field">
-                      <span>PIN code</span>
+                    <label className="chk-field chk-full">
+                      <span>Email address</span>
                       <input
-                        type="text"
+                        type="email"
                         required
-                        maxLength={12}
-                        inputMode="numeric"
-                        autoComplete="postal-code"
-                        placeholder="400001"
-                        value={postalCode}
-                        onChange={(e) => setPostalCode(e.target.value)}
+                        maxLength={160}
+                        autoComplete="email"
+                        readOnly={Boolean(user?.email)}
+                        placeholder="client@example.com"
+                        value={user?.email || customerEmail}
+                        onChange={(e) => setCustomerEmail(e.target.value)}
                       />
                     </label>
 
@@ -746,6 +732,20 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                     </label>
 
                     <label className="chk-field">
+                      <span>PIN code</span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={12}
+                        inputMode="numeric"
+                        autoComplete="postal-code"
+                        placeholder="400001"
+                        value={postalCode}
+                        onChange={(e) => setPostalCode(e.target.value)}
+                      />
+                    </label>
+
+                    <label className="chk-field">
                       <span>State</span>
                       <input
                         type="text"
@@ -757,12 +757,12 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       />
                     </label>
 
-                    <label className="chk-field chk-full">
-                      <span>Delivery note (optional)</span>
+                    <label className="chk-field">
+                      <span>Delivery note</span>
                       <input
                         type="text"
                         maxLength={200}
-                        placeholder="Call before delivery or preferred time window"
+                        placeholder="Optional instructions"
                         value={deliveryNotes}
                         onChange={(e) => setDeliveryNotes(e.target.value)}
                       />
@@ -818,14 +818,20 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                     </div>
                   </div>
 
-                  <button
-                    type="submit"
-                    form="luxe-upi-checkout-form"
-                    disabled={isCreatingOrder}
-                    className="chk-primary-btn chk-full-btn"
-                  >
-                    {isCreatingOrder ? 'Preparing UPI invoice...' : 'Continue to UPI payment'}
-                  </button>
+                  <div className="chk-sticky-cta-bar">
+                    <div className="chk-sticky-total">
+                      <span>Total payable</span>
+                      <strong>{formatInr(displayTotal)}</strong>
+                    </div>
+                    <button
+                      type="submit"
+                      form="luxe-upi-checkout-form"
+                      disabled={isCreatingOrder}
+                      className="chk-primary-btn chk-full-btn"
+                    >
+                      {isCreatingOrder ? 'Preparing UPI invoice...' : 'Continue to UPI payment'}
+                    </button>
+                  </div>
 
                   <div className="chk-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />
@@ -963,7 +969,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                   )}
 
                   {/* UTR & Payment Screenshot Proof Submission */}
-                  <form className="chk-proof-form" onSubmit={handleSubmitProof}>
+                  <form id="luxe-upi-proof-form" className="chk-proof-form" onSubmit={handleSubmitProof}>
                     <h2 className="chk-section-title">Submit UPI verification proof</h2>
                     <div className="chk-form-grid">
                       <label className="chk-field">
@@ -1040,13 +1046,20 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       </label>
                     </div>
 
-                    <button
-                      type="submit"
-                      disabled={isSubmittingProof}
-                      className="chk-primary-btn chk-full-btn"
-                    >
-                      {isSubmittingProof ? 'Submitting proof...' : 'Submit payment proof'}
-                    </button>
+                    <div className="chk-sticky-cta-bar">
+                      <div className="chk-sticky-total">
+                        <span>Invoice {activeOrder.orderNumber}</span>
+                        <strong>{formatInr(activeOrder.payableAmount)}</strong>
+                      </div>
+                      <button
+                        type="submit"
+                        form="luxe-upi-proof-form"
+                        disabled={isSubmittingProof}
+                        className="chk-primary-btn chk-full-btn"
+                      >
+                        {isSubmittingProof ? 'Submitting proof...' : 'Submit payment proof'}
+                      </button>
+                    </div>
                   </form>
                 </section>
 

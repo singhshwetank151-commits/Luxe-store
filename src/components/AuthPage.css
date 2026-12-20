@@ -372,34 +372,61 @@
 
 @media (max-width: 767px) {
   .auth-page {
-    padding: calc(78px + env(safe-area-inset-top)) 16px calc(52px + env(safe-area-inset-bottom));
+    padding: calc(68px + env(safe-area-inset-top)) 14px calc(48px + env(safe-area-inset-bottom));
   }
 
   .auth-back-btn {
-    min-height: 40px;
-    margin-bottom: 16px;
+    min-height: 36px;
+    margin-bottom: 10px;
   }
 
   .auth-card {
-    padding: 22px 18px;
+    padding: 18px 14px;
   }
 
-  .auth-form-grid,
+  .auth-title {
+    font-size: 24px;
+    margin-bottom: 8px;
+  }
+
+  .auth-subtitle {
+    margin-bottom: 16px;
+  }
+
+  .auth-profile-top {
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+
+  .auth-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
   .auth-dossier-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+    margin-bottom: 18px;
+  }
+
+  .auth-dossier-item strong {
+    overflow-wrap: anywhere;
   }
 
   .auth-field input,
   .auth-field select {
-    min-height: 48px;
-    font-size: 16px;
+    min-height: 42px;
+    padding: 0 10px;
+    font-size: 15px;
   }
 
   .auth-google-btn,
   .auth-submit-btn,
   .auth-secondary-btn,
   .auth-danger-btn {
-    min-height: 48px;
+    min-height: 44px;
+    height: 44px;
     width: 100%;
     justify-content: center;
   }
@@ -407,7 +434,9 @@
   .auth-profile-btns,
   .auth-actions-row {
     width: 100%;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .auth-setup-hint code {

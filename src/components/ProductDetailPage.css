@@ -539,6 +539,14 @@
     font-size: 19px;
   }
 
+  .pdp-desc-wrap {
+    margin-bottom: 14px;
+  }
+
+  .pdp-variant-list {
+    margin-bottom: 14px;
+  }
+
   .pdp-variant-btn {
     height: 40px;
   }
