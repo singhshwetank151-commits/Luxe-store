@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getDefaultVariant, getProductById } from '../data/catalog';
 import { trackProductEvent } from '../lib/analytics';
-import { CartContext, useAuth } from './storeHooks';
+import { CartContext, useAuth, useCatalog } from './storeHooks';
 import {
   calculateAuthoritativeCartTotals,
   MAX_CART_DISTINCT_ITEMS,
@@ -17,24 +17,42 @@ function loadStoredCart(storageKey) {
     const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = safeJsonParse(raw);
-    return sanitizeCartItems(parsed);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (entry) =>
+          entry &&
+          typeof entry === 'object' &&
+          typeof entry.productId === 'string' &&
+          entry.productId.trim() &&
+          Number.isInteger(Number(entry.quantity)) &&
+          Number(entry.quantity) >= 1
+      )
+      .slice(0, MAX_CART_DISTINCT_ITEMS);
   } catch {
     return [];
   }
 }
 
 function ScopedCartProvider({ storageKey, children }) {
+  const { loading: catalogLoading, products: catalogProducts } = useCatalog();
   const [items, setItems] = useState(() => loadStoredCart(storageKey));
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [drawerView, setDrawerView] = useState('cart');
 
   useEffect(() => {
+    if (catalogLoading) return;
+    setItems((prev) => sanitizeCartItems(prev));
+  }, [catalogLoading, catalogProducts]);
+
+  useEffect(() => {
+    if (catalogLoading) return;
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(items));
     } catch {
       // Ignore storage quota errors in restricted environments
     }
-  }, [storageKey, items]);
+  }, [storageKey, items, catalogLoading]);
 
   const addToCart = useCallback((productId, variantId) => {
     try {
@@ -121,6 +139,13 @@ function ScopedCartProvider({ storageKey, children }) {
     if (items.length === 0) {
       return { subtotal: 0, itemCount: 0, items: [] };
     }
+    if (catalogLoading) {
+      return {
+        subtotal: items.reduce((sum, item) => sum + (Number(item.price) || 0) * item.quantity, 0),
+        itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
+        items,
+      };
+    }
     const quote = calculateAuthoritativeCartTotals(items);
     if (!quote.ok) {
       const clean = sanitizeCartItems(items);
@@ -135,7 +160,7 @@ function ScopedCartProvider({ storageKey, children }) {
       itemCount: quote.itemCount,
       items: quote.items,
     };
-  }, [items]);
+  }, [items, catalogLoading]);
 
   const cartCount = authoritativeTotals.itemCount;
   const subtotal = authoritativeTotals.subtotal;

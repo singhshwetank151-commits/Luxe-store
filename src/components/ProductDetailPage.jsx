@@ -171,6 +171,23 @@ export function ProductDetailPage({ productId }) {
     onPrev: handlePrevSlide,
   });
 
+  const safeImageIndex =
+    mediaSlides.length > 0 ? Math.min(activeImageIndex, mediaSlides.length - 1) : 0;
+  const hasMultipleSlides = mediaSlides.length > 1;
+
+  useEffect(() => {
+    if (!product || safeImageIndex <= 0) return;
+    const key = `${product.id}:${safeImageIndex}`;
+    if (trackedSlidesRef.current.has(key)) return;
+    trackedSlidesRef.current.add(key);
+    const activeSlide = mediaSlides[safeImageIndex];
+    trackProductEvent(product, 'media_interact', {
+      slide_index: safeImageIndex + 1,
+      total_slides: mediaSlides.length,
+      media_type: activeSlide?.type || 'image',
+    });
+  }, [product, safeImageIndex, mediaSlides]);
+
   if (!product && catalogLoading) {
     return <ProductDetailSkeleton />;
   }
@@ -188,23 +205,6 @@ export function ProductDetailPage({ productId }) {
       </main>
     );
   }
-
-  const safeImageIndex =
-    mediaSlides.length > 0 ? Math.min(activeImageIndex, mediaSlides.length - 1) : 0;
-  const hasMultipleSlides = mediaSlides.length > 1;
-
-  useEffect(() => {
-    if (!product || safeImageIndex <= 0) return;
-    const key = `${product.id}:${safeImageIndex}`;
-    if (trackedSlidesRef.current.has(key)) return;
-    trackedSlidesRef.current.add(key);
-    const activeSlide = mediaSlides[safeImageIndex];
-    trackProductEvent(product, 'media_interact', {
-      slide_index: safeImageIndex + 1,
-      total_slides: mediaSlides.length,
-      media_type: activeSlide?.type || 'image',
-    });
-  }, [product, safeImageIndex, mediaSlides]);
 
   const handleAdd = () => {
     const res = addToCart(product.id, selectedVariantId);

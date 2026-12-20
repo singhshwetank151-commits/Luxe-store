@@ -1,12 +1,15 @@
 .cp-page {
   min-height: 100dvh;
   width: 100%;
+  overflow-x: clip;
   background-color: var(--bg-page);
   color: var(--text-primary);
   padding: 96px 32px 64px;
 }
 
 .cp-container {
+  width: 100%;
+  min-width: 0;
   max-width: 1240px;
   margin: 0 auto;
 }
@@ -65,6 +68,11 @@
   grid-template-columns: minmax(0, 1fr) clamp(280px, 30vw, 360px);
   gap: 32px;
   align-items: start;
+}
+
+.cp-main-col,
+.cp-summary-card {
+  min-width: 0;
 }
 
 /* Item List */
@@ -492,7 +500,7 @@
   }
 
   .cp-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
 
@@ -588,6 +596,9 @@
   }
 
   .cp-form-grid input {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     min-height: 42px;
     font-size: 15px;
   }

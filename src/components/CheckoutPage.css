@@ -1,13 +1,16 @@
 .chk-page {
   min-height: 100dvh;
   width: 100%;
+  overflow-x: clip;
   background-color: var(--bg-page);
   color: var(--text-primary);
   padding: 96px 32px 64px;
 }
 
 .chk-container {
+  width: 100%;
   max-width: 1200px;
+  min-width: 0;
   margin: 0 auto;
 }
 
@@ -127,6 +130,9 @@
 .chk-card,
 .chk-summary,
 .chk-confirmed-card {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   background-color: var(--surface-deep);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-card);
@@ -222,6 +228,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  width: 100%;
 }
 
 .chk-field span {
@@ -232,6 +240,8 @@
 
 .chk-field input {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 44px;
   padding: 8px 12px;
   scroll-margin-bottom: 120px;
@@ -527,6 +537,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .chk-copy-row {
@@ -535,6 +546,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px;
+  min-width: 0;
   border-radius: var(--radius-control);
   background-color: var(--surface-deep);
   border: 1px solid var(--border-hairline);
@@ -745,7 +757,7 @@
 
 @media (max-width: 960px) {
   .chk-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
