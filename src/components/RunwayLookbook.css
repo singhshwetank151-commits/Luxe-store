@@ -1149,13 +1149,15 @@
 
   .rlb-mgrid-more-wrap {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
+    gap: 10px;
     padding: 20px 0 4px;
   }
 
   .rlb-mgrid-more-btn {
-    width: 100%;
-    max-width: 320px;
+    flex: 1 1 150px;
+    max-width: 240px;
     height: 44px;
     border-radius: var(--radius-control);
     background-color: var(--rlb-bg-dark);
@@ -1166,6 +1168,10 @@
     font-weight: 600;
     cursor: pointer;
     transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+
+  .rlb-mgrid-all-btn {
+    background-color: rgba(255, 240, 220, 0.08);
   }
 
   .rlb-mgrid-more-btn:active {

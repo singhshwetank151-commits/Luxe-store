@@ -25,8 +25,7 @@ import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import { CollectionSkeleton } from './PageSkeleton';
 import './RunwayLookbook.css';
 
-const MAX_LOOKS = 24;
-const MOBILE_PAGE_SIZE = 16;
+const MOBILE_PAGE_SIZE = 24;
 
 function handleWatchImageError(e) {
   const img = e.currentTarget;
@@ -67,7 +66,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   }, [catalogProducts]);
 
   const looks = useMemo(() => {
-    if (propLooks) return propLooks.slice(0, MAX_LOOKS);
+    if (propLooks) return propLooks;
     const liveExtras = catalogProducts
       .filter((p) => p.source === 'supabase')
       .map((p, idx) => ({
@@ -85,7 +84,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       const prod = productLookup.get(look.productIds[0]) || getProductById(look.productIds[0]);
       return prod && !liveSlugs.has(prod.slug);
     });
-    return [...liveExtras, ...curatedRemaining].slice(0, MAX_LOOKS);
+    return [...liveExtras, ...curatedRemaining];
   }, [propLooks, catalogProducts, productLookup]);
 
   const [activeIndex, setActiveIndex] = useState(initialIndex);
@@ -605,6 +604,13 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
               onClick={() => setMobileVisibleCount((c) => c + MOBILE_PAGE_SIZE)}
             >
               Show more ({filteredProducts.length - mobileVisibleCount} left)
+            </button>
+            <button
+              type="button"
+              className="rlb-mgrid-more-btn rlb-mgrid-all-btn"
+              onClick={() => setMobileVisibleCount(filteredProducts.length)}
+            >
+              Show all ({filteredProducts.length})
             </button>
           </div>
         )}

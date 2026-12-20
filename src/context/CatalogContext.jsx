@@ -4,6 +4,11 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { withNetworkGuard } from '../lib/security';
 import { CatalogContext } from './storeHooks';
 
+const CATALOG_PAGE_SIZE = 200;
+const CATALOG_MAX_ROWS = 2000;
+const CATALOG_SELECT =
+  'id, name, slug, sku, category_id, brand, short_description, full_description, selling_price, original_price, main_image_url, video_url, status, created_at, categories(id, name, slug), inventory(available_quantity, low_stock_threshold, stock_status), product_images(id, image_url, alt_text, display_order, is_primary), product_specifications(spec_key, spec_value, display_order)';
+
 export function CatalogProvider({ children }) {
   const [products, setProducts] = useState(PRODUCTS);
   const [hasLiveProducts, setHasLiveProducts] = useState(false);
@@ -19,23 +24,39 @@ export function CatalogProvider({ children }) {
 
     setLoading(true);
     try {
-      const { data, error } = await withNetworkGuard(
-        supabase
-          .from('products')
-          .select(
-            'id, name, slug, sku, category_id, brand, short_description, full_description, selling_price, original_price, main_image_url, video_url, status, created_at, categories(id, name, slug), inventory(available_quantity, low_stock_threshold, stock_status), product_images(id, image_url, alt_text, display_order, is_primary), product_specifications(spec_key, spec_value, display_order)'
-          )
-          .eq('status', 'active')
-          .order('created_at', { ascending: false })
-          .limit(60),
-        12000
-      );
+      const allRows = [];
+      let fetchError = null;
 
-      if (!error && Array.isArray(data) && data.length > 0) {
-        const merged = setLiveCatalogProducts(data);
+      for (let from = 0; from < CATALOG_MAX_ROWS; from += CATALOG_PAGE_SIZE) {
+        const to = from + CATALOG_PAGE_SIZE - 1;
+        const { data, error } = await withNetworkGuard(
+          supabase
+            .from('products')
+            .select(CATALOG_SELECT)
+            .eq('status', 'active')
+            .order('created_at', { ascending: false })
+            .range(from, to),
+          12000
+        );
+
+        if (error) {
+          fetchError = error;
+          break;
+        }
+        if (!Array.isArray(data) || data.length === 0) {
+          break;
+        }
+        allRows.push(...data);
+        if (data.length < CATALOG_PAGE_SIZE) {
+          break;
+        }
+      }
+
+      if (!fetchError && allRows.length > 0) {
+        const merged = setLiveCatalogProducts(allRows);
         setProducts(merged);
         setHasLiveProducts(true);
-      } else {
+      } else if (!fetchError) {
         setLiveCatalogProducts([]);
         setProducts(PRODUCTS);
         setHasLiveProducts(false);

@@ -515,7 +515,7 @@ export function AdminPanel() {
                 'id, name, slug, sku, category_id, brand, short_description, full_description, selling_price, original_price, main_image_url, video_url, status, total_sold, is_featured, is_new_arrival, is_best_seller, created_at, updated_at, categories(id, name, slug), inventory(id, available_quantity, reserved_quantity, low_stock_threshold, stock_status, updated_at), product_images(id, image_url, alt_text, display_order, is_primary)'
               )
               .order('created_at', { ascending: false })
-              .limit(200),
+              .limit(1000),
             supabase
               .from('categories')
               .select('id, name, slug, is_active')
@@ -552,7 +552,7 @@ export function AdminPanel() {
                 'id, product_id, transaction_type, quantity_change, previous_quantity, new_quantity, notes, order_id, created_at'
               )
               .order('created_at', { ascending: false })
-              .limit(200),
+              .limit(1000),
           ]),
           15000
         );
