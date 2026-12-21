@@ -6,11 +6,11 @@ import { useCatalog, useRouter } from '../context/storeHooks';
 import './CategoriesPage.css';
 
 const CATEGORY_EDITORIAL_IMAGES = {
-  'mens-watches': withBase('/categories/mens-watches.jpg'),
-  perfumes: withBase('/categories/perfumes.jpg'),
-  'mens-purses': withBase('/categories/mens-purses.jpg'),
-  goggles: withBase('/categories/goggles.jpg'),
-  'ladies-watches': withBase('/categories/ladies-watches.jpg'),
+  'mens-watches': withBase('/category-covers/mens-watches.jpg'),
+  perfumes: withBase('/category-covers/perfumes.jpg'),
+  'mens-purses': withBase('/category-covers/mens-purses.jpg'),
+  goggles: withBase('/category-covers/goggles.jpg'),
+  'ladies-watches': withBase('/category-covers/ladies-watches.jpg'),
   timepieces: withBase('/products/watch-burgundy-skeleton.png'),
 };
 
