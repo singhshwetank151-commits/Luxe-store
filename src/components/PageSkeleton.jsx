@@ -245,7 +245,7 @@ export function HeroSkeleton() {
 }
 
 export function PageSkeleton({ view = 'home' }) {
-  if (view === 'collection') return <CollectionSkeleton />;
+  if (view === 'collection' || view === 'categories') return <CollectionSkeleton />;
   if (view === 'product') return <ProductDetailSkeleton />;
   if (view === 'cart' || view === 'checkout') return <CartCheckoutSkeleton />;
   if (view === 'admin') return <AdminSkeleton />;

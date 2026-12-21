@@ -306,6 +306,7 @@ export async function trackJourneyEvent(
 
 const ROUTE_TITLES = {
   home: 'Home Showcase',
+  categories: 'Categories Directory',
   collection: 'Collection Catalog',
   cart: 'Shopping Bag',
   checkout: 'Checkout Page',

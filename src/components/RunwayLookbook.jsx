@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Plus,
   Minus,
   Trash2,
@@ -18,6 +19,8 @@ import {
   extractCategoryOptions,
   filterCatalogProducts,
   getProductById,
+  resolveCategoryNameBySlug,
+  slugifyCategory,
 } from '../data/catalog';
 import { trackJourneyEvent, trackProductEvent } from '../lib/analytics';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
@@ -53,7 +56,7 @@ function getProductImages(product, fallbackImage) {
   return list.length > 0 ? list : [FALLBACK_WATCH_IMAGE];
 }
 
-export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
+export function RunwayLookbook({ looks: propLooks, initialIndex = 0, initialCategorySlug = null }) {
   const { products: catalogProducts, loading: catalogLoading } = useCatalog();
 
   const productLookup = useMemo(() => {
@@ -91,9 +94,24 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [stageAdded, setStageAdded] = useState(false);
   const [cartError, setCartError] = useState(null);
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCategory, setSelectedCategory] = useState(() =>
+    resolveCategoryNameBySlug(catalogProducts, initialCategorySlug)
+  );
   const [selectedBrand, setSelectedBrand] = useState('All');
   const [mobileVisibleCount, setMobileVisibleCount] = useState(MOBILE_PAGE_SIZE);
+
+  const resolvedInitialCategory = useMemo(
+    () => resolveCategoryNameBySlug(catalogProducts, initialCategorySlug),
+    [catalogProducts, initialCategorySlug]
+  );
+
+  useEffect(() => {
+    setSelectedCategory(resolvedInitialCategory);
+    setSelectedBrand('All');
+    setActiveIndex(0);
+    setActivePhotoIndex(0);
+    setMobileVisibleCount(MOBILE_PAGE_SIZE);
+  }, [resolvedInitialCategory]);
 
   const railRef = useRef(null);
   const timersRef = useRef(new Map());
@@ -159,6 +177,12 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       setActivePhotoIndex(0);
       setMobileVisibleCount(MOBILE_PAGE_SIZE);
       railRef.current?.scrollTo({ top: 0 });
+      navigate(
+        category === 'All'
+          ? '/collection/all'
+          : `/collection/${encodeURIComponent(slugifyCategory(category))}`,
+        { replace: true, preserveScroll: true }
+      );
       if (category && category !== 'All') {
         trackJourneyEvent(
           'filter_change',
@@ -169,7 +193,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
         );
       }
     },
-    [catalogProducts, selectedBrand]
+    [catalogProducts, selectedBrand, navigate]
   );
 
   const handleSelectBrand = useCallback((brand) => {
@@ -196,7 +220,8 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
     setActivePhotoIndex(0);
     setMobileVisibleCount(MOBILE_PAGE_SIZE);
     railRef.current?.scrollTo({ top: 0 });
-  }, []);
+    navigate('/collection/all', { replace: true, preserveScroll: true });
+  }, [navigate]);
 
   const railEntries = useMemo(
     () =>
@@ -443,8 +468,18 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       {/* Phone-only Square Luxury Grid (hidden on PC & tablet) */}
       <div className="rlb-mobile-grid-view">
         <header className="rlb-mgrid-header">
+          <button
+            type="button"
+            className="rlb-cat-back-btn"
+            onClick={() => navigate('/categories')}
+          >
+            <ArrowLeft size={14} strokeWidth={1.6} />
+            <span>Categories</span>
+          </button>
           <div className="rlb-mgrid-head-row">
-            <h1 className="rlb-mgrid-heading">Curated collection</h1>
+            <h1 className="rlb-mgrid-heading">
+              {selectedCategory === 'All' ? 'Curated collection' : selectedCategory}
+            </h1>
             <span className="rlb-mgrid-count">
               {filteredProducts.length} {filteredProducts.length === 1 ? 'piece' : 'pieces'}
             </span>
@@ -626,6 +661,14 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0 }) {
       <div className="rlb-stage-shell">
         <div className="rlb-pc-filters" role="region" aria-label="Filter collection">
           <div className="rlb-pc-cat-row" role="tablist" aria-label="Filter by category">
+            <button
+              type="button"
+              className="rlb-cat-back-btn is-desktop"
+              onClick={() => navigate('/categories')}
+            >
+              <ArrowLeft size={13} strokeWidth={1.6} />
+              <span>Categories</span>
+            </button>
             {filterCategories.map((cat) => (
               <button
                 key={cat}

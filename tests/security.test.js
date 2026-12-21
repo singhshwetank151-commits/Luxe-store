@@ -43,12 +43,15 @@ import {
   buildCleanEditionLabel,
   extractBrandOptions,
   extractCategoryOptions,
+  extractCategorySummaries,
   filterCatalogProducts,
   isEligibleStorefrontProduct,
   mapSupabaseProduct,
   mergeCatalogProducts,
   normalizeCatalogCopy,
+  resolveCategoryNameBySlug,
   setLiveCatalogProducts,
+  slugifyCategory,
 } from '../src/data/catalog.js';
 import {
   aggregateProductViews,
@@ -1175,6 +1178,28 @@ test('Detailed Products & Stock summary: calculates stock valuation, category br
   assert.ok(invCsv.includes('Product Name,SKU,Brand,Category,Status,Selling Price (INR)'));
   assert.ok(invCsv.includes('MK-01,Michael Kors'));
   assert.ok(invCsv.includes('25%,5,1,2,in_stock,15000,4,2,Yes,2,1'));
+});
+
+test('Categories directory: builds category summaries with slugs, counts, min price, and resolves category slug cleanly', () => {
+  assert.equal(slugifyCategory("Men's Watches"), 'mens-watches');
+  assert.equal(slugifyCategory("Ladies' Watches"), 'ladies-watches');
+
+  const items = [
+    { id: 'w1', category: "Men's Watches", categorySlug: 'mens-watches', brand: 'Rolex', price: 2999, image: 'https://example.com/1.jpg' },
+    { id: 'w2', category: "Men's Watches", categorySlug: 'mens-watches', brand: 'Omega', price: 1999, image: 'https://example.com/2.jpg' },
+    { id: 'p1', category: 'Perfumes', categorySlug: 'perfumes', brand: 'Creed', price: 2499, image: 'https://example.com/3.jpg' },
+  ];
+
+  const summaries = extractCategorySummaries(items);
+  assert.equal(summaries.length, 2);
+  assert.equal(summaries[0].name, "Men's Watches");
+  assert.equal(summaries[0].slug, 'mens-watches');
+  assert.equal(summaries[0].count, 2);
+  assert.equal(summaries[0].minPrice, 1999);
+  assert.deepEqual(summaries[0].brandsPreview, ['Rolex', 'Omega']);
+  assert.equal(resolveCategoryNameBySlug(items, 'mens-watches'), "Men's Watches");
+  assert.equal(resolveCategoryNameBySlug(items, 'perfumes'), 'Perfumes');
+  assert.equal(resolveCategoryNameBySlug(items, 'all'), 'All');
 });
 
 

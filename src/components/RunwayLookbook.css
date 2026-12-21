@@ -1335,3 +1335,38 @@
     animation: none !important;
   }
 }
+
+.rlb-cat-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin-bottom: 6px;
+  background: transparent;
+  border: 0;
+  color: var(--rlb-cream-muted);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+
+.rlb-cat-back-btn:hover {
+  color: var(--rlb-cream);
+}
+
+.rlb-cat-back-btn.is-desktop {
+  height: 30px;
+  padding: 0 10px;
+  margin-bottom: 0;
+  border-radius: var(--radius-control);
+  background-color: rgba(255, 240, 220, 0.06);
+  border: 1px solid var(--rlb-border);
+  font-size: 12px;
+}
+
+.rlb-cat-back-btn.is-desktop:hover {
+  background-color: rgba(255, 240, 220, 0.14);
+  border-color: var(--border-strong);
+}

@@ -35,6 +35,17 @@ function resolveAbsoluteUrl(urlOrPath) {
 export function buildRouteSeo(route, product) {
   const view = route?.view || 'home';
 
+  if (view === 'categories') {
+    return {
+      title: 'Categories | Luxe Store',
+      description:
+        'Browse Luxe Store departments including watches, perfumes, leather purses, and eyewear.',
+      canonical: `${SITE_ORIGIN}/categories`,
+      image: DEFAULT_IMAGE,
+      robots: 'index, follow',
+    };
+  }
+
   if (view === 'collection') {
     return {
       title: 'Collection | Luxe Store Watches',

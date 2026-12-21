@@ -12,6 +12,9 @@ import { PageLoader, TopProgressBar } from './components/PageLoader';
 import { PageSkeleton } from './components/PageSkeleton';
 import { SupportButton } from './components/SupportButton';
 
+const CategoriesPage = lazy(() =>
+  import('./components/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
+);
 const RunwayLookbook = lazy(() =>
   import('./components/RunwayLookbook').then((m) => ({ default: m.RunwayLookbook }))
 );
@@ -79,7 +82,7 @@ function AppRoutes() {
     };
   }, []);
 
-  const routeKey = `${route.view}:${route.productId || ''}`;
+  const routeKey = `${route.view}:${route.categorySlug || ''}:${route.productId || ''}`;
 
   return (
     <>
@@ -97,9 +100,10 @@ function AppRoutes() {
         </div>
       )}
       <Suspense fallback={<PageSkeleton view={route.view} />}>
+        {route.view === 'categories' && <CategoriesPage />}
         {route.view === 'collection' && (
           <main>
-            <RunwayLookbook />
+            <RunwayLookbook initialCategorySlug={route.categorySlug} />
           </main>
         )}
         {route.view === 'product' && <ProductDetailPage productId={route.productId} />}

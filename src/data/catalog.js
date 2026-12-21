@@ -142,6 +142,7 @@ export function mapSupabaseProduct(row) {
     brand: cleanBrand,
     category: categoryName,
     categoryId: row.category_id || null,
+    categorySlug: String(row.categories?.slug || '').trim() || slugifyCategory(categoryName),
     price,
     originalPrice,
     formattedPrice: formatInr(price),
@@ -203,6 +204,75 @@ export function getProductById(productId) {
 export function getDefaultVariant(product) {
   if (!product || !Array.isArray(product.variants)) return null;
   return product.variants.find((v) => v.available !== false) || product.variants[0] || null;
+}
+
+export function slugifyCategory(value) {
+  return (
+    String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/['’]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'all'
+  );
+}
+
+export function extractCategorySummaries(products = []) {
+  const map = new Map();
+
+  for (const p of Array.isArray(products) ? products : []) {
+    const name = String(p?.category || '').trim();
+    if (!name) continue;
+    const slug = String(p?.categorySlug || '').trim() || slugifyCategory(name);
+    let bucket = map.get(name);
+    if (!bucket) {
+      bucket = {
+        name,
+        slug,
+        count: 0,
+        coverImage: p?.image || FALLBACK_WATCH_IMAGE,
+        minPrice: Number.isFinite(Number(p?.price)) && Number(p.price) > 0 ? Number(p.price) : null,
+        brands: new Set(),
+      };
+      map.set(name, bucket);
+    }
+    bucket.count += 1;
+    if (p?.image && (!bucket.coverImage || bucket.coverImage === FALLBACK_WATCH_IMAGE)) {
+      bucket.coverImage = p.image;
+    }
+    const price = Number(p?.price);
+    if (Number.isFinite(price) && price > 0 && (bucket.minPrice === null || price < bucket.minPrice)) {
+      bucket.minPrice = price;
+    }
+    const brand = String(p?.brand || '').trim();
+    if (brand) bucket.brands.add(brand);
+  }
+
+  return Array.from(map.values())
+    .map((entry) => ({
+      name: entry.name,
+      slug: entry.slug,
+      count: entry.count,
+      coverImage: entry.coverImage,
+      minPrice: entry.minPrice,
+      formattedMinPrice: entry.minPrice !== null ? formatInr(entry.minPrice) : null,
+      brandsPreview: Array.from(entry.brands).slice(0, 3),
+    }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+export function resolveCategoryNameBySlug(products = [], rawSlug = '') {
+  const target = slugifyCategory(rawSlug);
+  if (!rawSlug || target === 'all') return 'All';
+  for (const p of Array.isArray(products) ? products : []) {
+    const name = String(p?.category || '').trim();
+    if (!name) continue;
+    const slug = String(p?.categorySlug || '').trim() || slugifyCategory(name);
+    if (slugifyCategory(slug) === target || slugifyCategory(name) === target) {
+      return name;
+    }
+  }
+  return 'All';
 }
 
 export function extractCategoryOptions(products = []) {

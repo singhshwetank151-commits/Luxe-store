@@ -24,7 +24,7 @@ export function Hero() {
             <button
               type="button"
               className="shop-now-btn"
-              onClick={() => navigate('/collection')}
+              onClick={() => navigate('/categories')}
             >
               Shop collection
             </button>

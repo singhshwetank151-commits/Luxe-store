@@ -108,11 +108,13 @@ export function Header() {
             Home
           </a>
           <a
-            href={withBase('/collection')}
+            href={withBase('/categories')}
             className={`nav-link ${
-              route.view === 'collection' || route.view === 'product' ? 'is-active' : ''
+              route.view === 'categories' || route.view === 'collection' || route.view === 'product'
+                ? 'is-active'
+                : ''
             }`}
-            onClick={(e) => handleLinkClick(e, '/collection')}
+            onClick={(e) => handleLinkClick(e, '/categories')}
           >
             Collection
           </a>
@@ -219,9 +221,11 @@ export function Header() {
               <button
                 type="button"
                 className={`mobile-nav-item ${
-                  route.view === 'collection' || route.view === 'product' ? 'is-active' : ''
+                  route.view === 'categories' || route.view === 'collection' || route.view === 'product'
+                    ? 'is-active'
+                    : ''
                 }`}
-                onClick={() => handleMobileNavigate('/collection')}
+                onClick={() => handleMobileNavigate('/categories')}
               >
                 <LayoutGrid size={16} strokeWidth={1.5} />
                 <span>Collection</span>

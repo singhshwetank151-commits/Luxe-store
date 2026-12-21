@@ -8,35 +8,42 @@ function normalizeRoute(pathname, hash) {
   const stripped = stripBase(pathname);
   const path = stripped && stripped !== '/' ? stripped : '';
   if (isAdminRoutePath(path)) {
-    return { view: 'admin', productId: null };
+    return { view: 'admin', productId: null, categorySlug: null };
+  }
+  if (path === '/categories' || path.startsWith('/categories/') || hash === '#categories') {
+    return { view: 'categories', productId: null, categorySlug: null };
+  }
+  if (path.startsWith('/collection/')) {
+    const slug = decodeURIComponent(path.replace('/collection/', '').split('/')[0] || '');
+    return { view: 'collection', productId: null, categorySlug: slug || null };
   }
   if (path.startsWith('/collection') || hash === '#collection') {
-    return { view: 'collection', productId: null };
+    return { view: 'collection', productId: null, categorySlug: null };
   }
   if (path.startsWith('/cart') || hash === '#cart') {
-    return { view: 'cart', productId: null };
+    return { view: 'cart', productId: null, categorySlug: null };
   }
   if (path.startsWith('/checkout') || hash === '#checkout') {
-    return { view: 'checkout', productId: null };
+    return { view: 'checkout', productId: null, categorySlug: null };
   }
   if (path.startsWith('/signin') || hash === '#signin') {
-    return { view: 'signin', productId: null };
+    return { view: 'signin', productId: null, categorySlug: null };
   }
   if (path.startsWith('/profile') || hash === '#profile') {
-    return { view: 'profile', productId: null };
+    return { view: 'profile', productId: null, categorySlug: null };
   }
   if (path.startsWith('/account') || hash === '#account') {
-    return { view: 'account', productId: null };
+    return { view: 'account', productId: null, categorySlug: null };
   }
   if (path.startsWith('/product/')) {
     const id = decodeURIComponent(path.replace('/product/', '').split('/')[0]);
-    return { view: 'product', productId: id || null };
+    return { view: 'product', productId: id || null, categorySlug: null };
   }
   if (hash && hash.startsWith('#product/')) {
     const id = decodeURIComponent(hash.replace('#product/', '').split('/')[0]);
-    return { view: 'product', productId: id || null };
+    return { view: 'product', productId: id || null, categorySlug: null };
   }
-  return { view: 'home', productId: null };
+  return { view: 'home', productId: null, categorySlug: null };
 }
 
 export function RouterProvider({ children }) {
