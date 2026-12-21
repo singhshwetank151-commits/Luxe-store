@@ -79,10 +79,10 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
         <div className="cart-header">
           <h2 className="cart-heading">
             {orderPlaced
-              ? 'RESERVATION RECORDED'
+              ? 'Reservation recorded'
               : drawerView === 'checkout'
-              ? 'CHECKOUT'
-              : `YOUR BASKET (${cartCount})`}
+              ? 'Checkout'
+              : `Your basket (${cartCount})`}
           </h2>
           <button type="button" className="cart-close" aria-label="Close basket" onClick={handleClose}>
             <X size={20} strokeWidth={1.75} />
@@ -98,7 +98,7 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
               been recorded. Fulfillment begins only once payment is verified server-side.
             </p>
             <button type="button" className="cart-checkout-btn" onClick={handleClose}>
-              RETURN TO COLLECTION
+              Return to collection
             </button>
           </div>
         ) : drawerView === 'checkout' ? (
@@ -109,8 +109,8 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
                 className="cart-back-link"
                 onClick={() => setDrawerView('cart')}
               >
-                <ArrowLeft size={14} />
-                <span>BACK TO BASKET ({cartCount})</span>
+                <ArrowLeft size={14} strokeWidth={1.5} />
+                <span>Back to basket ({cartCount})</span>
               </button>
 
               {items.length === 0 ? (
@@ -130,7 +130,7 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
 
                   <form id="luxe-checkout-form" className="cart-checkout-form" onSubmit={handlePlaceOrder}>
                     <label>
-                      <span>FULL NAME</span>
+                      <span>Full name</span>
                       <input
                         type="text"
                         required
@@ -143,7 +143,7 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
                       />
                     </label>
                     <label>
-                      <span>EMAIL ADDRESS</span>
+                      <span>Email address</span>
                       <input
                         type="email"
                         required
@@ -156,7 +156,7 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
                       />
                     </label>
                     <label>
-                      <span>SHIPPING ADDRESS</span>
+                      <span>Shipping address</span>
                       <input
                         type="text"
                         required
@@ -181,7 +181,7 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
             {items.length > 0 && (
               <div className="cart-footer">
                 <div className="cart-subtotal-row">
-                  <span>TOTAL</span>
+                  <span>Total</span>
                   <strong>{formatInr(subtotal)}</strong>
                 </div>
                 <button
@@ -190,7 +190,7 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
                   disabled={isSubmitting}
                   className="cart-checkout-btn"
                 >
-                  {isSubmitting ? 'VALIDATING...' : 'PLACE LUXURY ORDER'}
+                  {isSubmitting ? 'Validating...' : 'Place reservation'}
                 </button>
               </div>
             )}
@@ -244,7 +244,7 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
 
             <div className="cart-footer">
               <div className="cart-subtotal-row">
-                <span>SUBTOTAL</span>
+                <span>Subtotal</span>
                 <strong>{formatInr(subtotal)}</strong>
               </div>
               {items.length > 0 ? (
@@ -253,11 +253,11 @@ function ScopedCartDrawer({ user, isAuthenticated }) {
                   className="cart-checkout-btn"
                   onClick={() => setDrawerView('checkout')}
                 >
-                  PROCEED TO CHECKOUT
+                  Proceed to checkout
                 </button>
               ) : (
                 <button type="button" className="cart-checkout-btn" onClick={handleClose}>
-                  CONTINUE EXPLORING
+                  Continue exploring
                 </button>
               )}
             </div>

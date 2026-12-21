@@ -68,7 +68,7 @@ export function SupportButton({ hasMobileBottomBar = false }) {
               aria-label="Close support menu"
               onClick={handleCloseFromDialog}
             >
-              <X size={14} strokeWidth={2} />
+              <X size={14} strokeWidth={1.5} />
             </button>
           </div>
           <a
@@ -86,7 +86,7 @@ export function SupportButton({ hasMobileBottomBar = false }) {
               )
             }
           >
-            <MessageCircle size={15} strokeWidth={1.8} />
+            <MessageCircle size={15} strokeWidth={1.5} />
             <span>WhatsApp Support</span>
           </a>
           <a
@@ -102,7 +102,7 @@ export function SupportButton({ hasMobileBottomBar = false }) {
               )
             }
           >
-            <Mail size={15} strokeWidth={1.8} />
+            <Mail size={15} strokeWidth={1.5} />
             <span>store@luxestore.rz.pe</span>
           </a>
           <a
@@ -118,7 +118,7 @@ export function SupportButton({ hasMobileBottomBar = false }) {
               )
             }
           >
-            <Phone size={15} strokeWidth={1.8} />
+            <Phone size={15} strokeWidth={1.5} />
             <span>+91 91941 25878</span>
           </a>
         </div>
@@ -133,7 +133,7 @@ export function SupportButton({ hasMobileBottomBar = false }) {
         aria-label="Support"
         onClick={() => setOpen((prev) => !prev)}
       >
-        <Headphones size={16} strokeWidth={1.8} />
+        <Headphones size={16} strokeWidth={1.5} />
         <span>Support</span>
       </button>
     </div>

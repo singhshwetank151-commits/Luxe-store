@@ -10,26 +10,26 @@
 .cart-drawer {
   width: min(400px, 100vw);
   height: 100%;
-  background-color: #650912;
-  border-left: 1px solid rgba(255, 240, 220, 0.18);
-  color: #fff0dc;
+  background-color: var(--surface-deep);
+  border-left: 1px solid var(--border-strong);
+  color: var(--text-primary);
   display: flex;
   flex-direction: column;
 }
 
 .cart-header {
   padding: 20px 24px;
-  border-bottom: 1px solid rgba(255, 240, 220, 0.14);
+  border-bottom: 1px solid var(--border-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
 .cart-heading {
-  font-family: 'Cinzel Decorative', Georgia, serif;
+  font-family: var(--font-serif);
   font-weight: 400;
-  font-size: 17px;
-  letter-spacing: 1.5px;
+  font-size: 18px;
+  letter-spacing: 0;
 }
 
 .cart-close {
@@ -70,7 +70,9 @@
   width: 68px;
   height: 80px;
   object-fit: contain;
-  background-color: #810d18;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
   padding: 6px;
   flex-shrink: 0;
 }
@@ -105,11 +107,12 @@
 }
 
 .cart-item-controls button {
-  width: 24px;
-  height: 24px;
-  border: 1px solid rgba(255, 240, 220, 0.28);
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: #fff0dc;
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -119,50 +122,54 @@
 .cart-item-controls .cart-remove-btn {
   margin-left: auto;
   border-color: transparent;
-  color: rgba(255, 240, 220, 0.65);
+  color: var(--text-muted);
 }
 
 .cart-item-controls .cart-remove-btn:hover {
-  color: #f52b30;
+  color: var(--semantic-negative);
 }
 
 .cart-footer {
   padding: 20px 24px;
-  border-top: 1px solid rgba(255, 240, 220, 0.16);
+  border-top: 1px solid var(--border-hairline);
 }
 
 .cart-subtotal-row {
   display: flex;
   justify-content: space-between;
   font-size: 13px;
-  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
   margin-bottom: 16px;
 }
 
 .cart-checkout-btn {
   width: 100%;
-  height: 42px;
-  background-color: #f52b30;
-  color: #ffffff;
-  border: none;
-  border-radius: 2px;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
+  height: 44px;
+  background-color: var(--text-primary);
+  color: #360409;
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+
+.cart-checkout-btn:hover {
+  background-color: #ffffff;
 }
 
 .cart-back-link {
   background: transparent;
   border: none;
-  color: rgba(255, 240, 220, 0.78);
-  font-size: 11px;
-  letter-spacing: 1.2px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .cart-summary-list {
@@ -196,27 +203,28 @@
 }
 
 .cart-checkout-form label span {
-  font-size: 10.5px;
-  letter-spacing: 1.4px;
-  color: rgba(255, 240, 220, 0.72);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .cart-checkout-form input {
-  height: 40px;
+  height: 44px;
   padding: 0 12px;
-  background-color: #810d18;
-  border: 1px solid rgba(255, 240, 220, 0.25);
-  color: #fff0dc;
-  font-size: 13px;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  font-size: 14px;
   outline: none;
 }
 
 .cart-checkout-form input::placeholder {
-  color: rgba(255, 240, 220, 0.42);
+  color: var(--text-muted);
 }
 
 .cart-checkout-form input:focus {
-  border-color: #fff0dc;
+  border-color: var(--border-strong);
 }
 
 .cart-confirmed {
@@ -229,11 +237,11 @@
 }
 
 .cart-confirmed-icon {
-  color: #fff0dc;
+  color: var(--text-primary);
 }
 
 .cart-confirmed-title {
-  font-family: 'Cinzel Decorative', Georgia, serif;
+  font-family: var(--font-serif);
   font-weight: 400;
   font-size: 20px;
 }

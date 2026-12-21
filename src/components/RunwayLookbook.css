@@ -202,11 +202,7 @@
   aspect-ratio: 1 / 1;
   max-height: 470px;
   border-radius: var(--radius-card);
-  background: radial-gradient(
-    ellipse at center,
-    rgba(255, 240, 220, 0.06) 0%,
-    rgba(30, 3, 7, 0.28) 100%
-  );
+  background-color: var(--rlb-bg-dark);
   border: 1px solid var(--rlb-border);
   display: flex;
   flex-direction: column;
@@ -352,7 +348,7 @@
   right: 12px;
   z-index: 5;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background-color: rgba(42, 4, 8, 0.72);
   border: 1px solid var(--rlb-border);
   font-size: 11px;
@@ -655,19 +651,6 @@
   overflow: hidden;
 }
 
-  .rlb-mgrid-qty {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 4;
-    height: 36px;
-  }
-
-  .rlb-qty-btn {
-    width: 34px;
-    height: 100%;
-  }
-
 .rlb-qty-btn {
   width: 28px;
   height: 100%;
@@ -782,7 +765,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background-color: rgba(42, 4, 8, 0.72);
   border: 1px solid var(--rlb-border);
   font-size: 11px;
@@ -999,10 +982,8 @@
 
   .rlb-mgrid-brand-label {
     flex-shrink: 0;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--text-muted);
   }
 
@@ -1097,20 +1078,33 @@
 
   .rlb-mgrid-photos {
     position: absolute;
-    bottom: 6px;
-    left: 6px;
+    bottom: 8px;
+    left: 8px;
     z-index: 4;
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 7px;
-    border-radius: 999px;
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
     background-color: rgba(42, 4, 8, 0.78);
     border: 1px solid var(--rlb-border);
     font-size: 11px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--rlb-cream-muted);
+  }
+
+  .rlb-mgrid-qty {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 4;
+    height: 36px;
+  }
+
+  .rlb-mgrid-qty .rlb-qty-btn {
+    width: 34px;
+    height: 100%;
   }
 
   .rlb-mgrid-add {
@@ -1284,8 +1278,8 @@
   padding: 40px 32px;
   text-align: center;
   border: 1px solid var(--rlb-border);
-  border-radius: var(--radius-surface, 14px);
-  background: linear-gradient(180deg, rgba(118, 12, 21, 0.72) 0%, rgba(74, 6, 13, 0.88) 100%);
+  border-radius: var(--radius-panel);
+  background-color: var(--rlb-bg-dark);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1293,10 +1287,8 @@
 }
 
 .rlb-empty-eyebrow {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -1320,14 +1312,14 @@
   margin-top: 8px;
   height: 44px;
   padding: 0 24px;
-  border-radius: var(--radius-control, 999px);
+  border-radius: var(--radius-control);
   border: 1px solid var(--rlb-cream);
   background-color: var(--rlb-cream);
   color: #360409;
   font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
   cursor: pointer;
   transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
 }

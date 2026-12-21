@@ -27,7 +27,7 @@
 .yt-topbar-fill {
   height: 100%;
   width: 100%;
-  background: linear-gradient(90deg, #e1262c 0%, #ff2e3a 85%, #ff8a90 100%);
+  background-color: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
   opacity: 1;
@@ -90,7 +90,7 @@
   display: block;
   height: 100%;
   width: 100%;
-  background: linear-gradient(90deg, #e1262c 0%, #ff2a36 86%, #ff9aa0 100%);
+  background-color: var(--accent);
   transform-origin: left center;
   animation: ytBootSweep 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

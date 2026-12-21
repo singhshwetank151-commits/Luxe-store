@@ -15,7 +15,7 @@ import {
   Plus,
   Search,
   Send,
-  Sparkles,
+  ScanSearch,
   Star,
   Trash2,
   Upload,
@@ -991,7 +991,7 @@ function ProductEditorForm({
                 disabled={!effectiveLensUrl || identifyingImage || uploadingImage}
                 onClick={handleManualLensClick}
               >
-                <Sparkles size={15} strokeWidth={1.6} />
+                <ScanSearch size={15} strokeWidth={1.5} />
                 <span>
                   {identifyingImage
                     ? 'Checking Google Lens & AI...'
