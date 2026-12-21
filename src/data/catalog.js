@@ -83,8 +83,8 @@ export function mapSupabaseProduct(row) {
     normalizeCatalogCopy(
       row.categories?.name ||
         (typeof row.category === 'string' && row.category.trim()) ||
-        'Timepieces'
-    ) || 'Timepieces';
+        'Collection'
+    ) || 'Collection';
   const specs = Array.isArray(row.product_specifications)
     ? [...row.product_specifications]
         .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
@@ -129,7 +129,7 @@ export function mapSupabaseProduct(row) {
       /^https:\/\/[^\s<>]+$/i.test(rawVideoUrl))
       ? rawVideoUrl
       : null;
-  const cleanTitle = normalizeCatalogCopy(row.name || 'Untitled Timepiece');
+  const cleanTitle = normalizeCatalogCopy(row.name || 'Untitled Product');
   const cleanBrand = normalizeCatalogCopy(row.brand || 'Luxe Store');
 
   return {
@@ -154,13 +154,13 @@ export function mapSupabaseProduct(row) {
     description: normalizeCatalogCopy(
       row.full_description ||
         row.short_description ||
-        'Precision-crafted mechanical timepiece from the Luxe Store collection.'
+        'Curated luxury item from the Luxe Store collection.'
     ),
     shortDescription: normalizeCatalogCopy(row.short_description || ''),
     specs:
       specs.length > 0
         ? specs
-        : ['Mechanical Movement', 'Sapphire Crystal', 'Authenticity Certificate', '2-Year Mechanical Warranty'],
+        : ['Luxe Store Curated', 'Quality Inspected', 'Tracked Courier Dispatch'],
     variants: [
       {
         id: sku,

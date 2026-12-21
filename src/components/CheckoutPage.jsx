@@ -576,7 +576,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
           <section className="chk-empty">
             <h1 className="chk-title">Your bag is empty</h1>
             <p className="chk-subtitle">
-              Add a mechanical skeleton timepiece from the collection before checking out.
+              Add items from the collection before checking out.
             </p>
             <button
               type="button"
@@ -804,7 +804,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                   <div className="chk-totals">
                     <div className="chk-total-row">
                       <span>
-                        Subtotal ({displayCount} {displayCount === 1 ? 'piece' : 'pieces'})
+                        Subtotal ({displayCount} {displayCount === 1 ? 'item' : 'items'})
                       </span>
                       <span>{formatInr(displayTotal)}</span>
                     </div>
@@ -835,7 +835,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
                   <div className="chk-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />
-                    <span>Authenticity certificate and 2-year mechanical warranty included</span>
+                    <span>Quality-checked order and insured courier delivery included</span>
                   </div>
                 </aside>
               </div>
@@ -1114,12 +1114,12 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                 </span>
                 <h2 className="chk-confirmed-title">
                   {confirmationResult.mode === 'confirmed'
-                    ? 'Your timepiece order is confirmed'
+                    ? 'Your order is confirmed'
                     : 'Your UPI payment proof has been recorded'}
                 </h2>
                 <p className="chk-confirmed-copy">
                   {confirmationResult.mode === 'confirmed'
-                    ? 'Payment was matched automatically. Your watch is queued for insured courier dispatch.'
+                    ? 'Payment was matched automatically. Your order is queued for insured courier dispatch.'
                     : 'Our team is verifying your UTR reference against our bank statement. Dispatch begins immediately after approval.'}
                 </p>
 

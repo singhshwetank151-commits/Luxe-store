@@ -11,14 +11,14 @@ export function Hero() {
       <div className="hero-grid">
         {/* Left Brand Copy & CTA */}
         <section className="hero-left">
-          <p className="hero-eyebrow">Swiss-inspired skeleton horology</p>
+          <p className="hero-eyebrow">Curated luxury departments</p>
           <h1 className="hero-title">
             <span>Luxe</span>
             <span>Store</span>
           </h1>
           <p className="editorial-text hero-editorial-copy">
-            Precision on the wrist, presence in the room — curated timepieces, signature
-            fragrances, and statement pieces chosen to endure.
+            Watches, signature perfumes, leather purses, goggles, shoes, and clothing — curated
+            essentials chosen to define your everyday presence.
           </p>
           <div className="hero-actions">
             <button
@@ -37,7 +37,7 @@ export function Hero() {
           <div className="hero-watch-container">
             <img
               src={withBase('/watch.png')}
-              alt="Silver mechanical skeleton chronograph luxury wristwatch"
+              alt="Luxe Store curated collection centerpiece"
               className="hero-watch-img"
             />
           </div>

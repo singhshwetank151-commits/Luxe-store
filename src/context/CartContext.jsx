@@ -76,7 +76,7 @@ function ScopedCartProvider({ storageKey, children }) {
         );
         if (idx >= 0) {
           if (prev[idx].quantity >= MAX_ITEM_QUANTITY) {
-            limitError = `Maximum ${MAX_ITEM_QUANTITY} units allowed per timepiece.`;
+            limitError = `Maximum ${MAX_ITEM_QUANTITY} units allowed per item.`;
             return prev;
           }
           const next = [...prev];

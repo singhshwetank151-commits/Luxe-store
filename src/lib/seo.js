@@ -1,7 +1,7 @@
 const SITE_ORIGIN = 'https://luxestore.rz.pe';
-const DEFAULT_TITLE = 'Luxe Store | Luxury Skeleton Watches';
+const DEFAULT_TITLE = 'Luxe Store | Luxury Watches, Perfumes, Purses & Style';
 const DEFAULT_DESCRIPTION =
-  'Discover Luxe Store mechanical skeleton chronographs in 316L steel, titanium, and 18K gold PVD with sapphire crystal and a 2-year warranty.';
+  "Shop curated men's & women's watches, perfumes, purses, goggles, shoes, and clothing at Luxe Store with insured delivery.";
 const DEFAULT_IMAGE = `${SITE_ORIGIN}/watch.png`;
 
 function setMetaTag(attrName, attrValue, content) {
@@ -39,7 +39,7 @@ export function buildRouteSeo(route, product) {
     return {
       title: 'Categories | Luxe Store',
       description:
-        'Browse Luxe Store departments including watches, perfumes, leather purses, and eyewear.',
+        "Browse Luxe Store departments including men's & women's watches, perfumes, leather purses, goggles, shoes, and clothing.",
       canonical: `${SITE_ORIGIN}/categories`,
       image: DEFAULT_IMAGE,
       robots: 'index, follow',
@@ -48,9 +48,9 @@ export function buildRouteSeo(route, product) {
 
   if (view === 'collection') {
     return {
-      title: 'Collection | Luxe Store Watches',
+      title: 'Collection | Luxe Store',
       description:
-        'Browse curated Luxe Store mechanical skeleton watches crafted in brushed 316L steel, titanium, and 18K gold PVD.',
+        "Browse curated Luxe Store collections across watches, perfumes, men's & women's purses, goggles, shoes, and clothing.",
       canonical: `${SITE_ORIGIN}/collection`,
       image: DEFAULT_IMAGE,
       robots: 'index, follow',

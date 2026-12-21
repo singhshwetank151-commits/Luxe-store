@@ -79,7 +79,7 @@ function ProfileDetailsForm({ user, needsOnboarding, isEditing, onCancel, onSave
         Signed in with Google ({user.email}).{' '}
         {needsOnboarding
           ? 'Add your full name, phone number, and delivery address to finish setting up your profile.'
-          : 'Update your contact details, delivery address, and timepiece preferences below.'}
+          : 'Update your contact details, delivery address, and style preferences below.'}
       </p>
 
       <form className="auth-form" onSubmit={handleSubmit}>
@@ -183,7 +183,7 @@ function ProfileDetailsForm({ user, needsOnboarding, isEditing, onCancel, onSave
           </label>
 
           <label className="auth-field">
-            <span>Preferred timepiece finish</span>
+            <span>Preferred accent finish</span>
             <select
               value={preferredFinish}
               onChange={(e) => setPreferredFinish(e.target.value)}

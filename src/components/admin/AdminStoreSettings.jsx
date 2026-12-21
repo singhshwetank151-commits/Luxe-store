@@ -498,7 +498,7 @@ export function AdminStoreSettings({
               <input
                 type="text"
                 maxLength={60}
-                placeholder="TIMESSELLERS"
+                placeholder="Luxe Store"
                 value={upiDisplayName}
                 onChange={(e) => setUpiDisplayName(e.target.value)}
               />

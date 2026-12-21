@@ -196,7 +196,7 @@ export function ProductDetailPage({ productId }) {
     return (
       <main className="pdp-page">
         <div className="pdp-not-found">
-          <h1>Timepiece not found</h1>
+          <h1>Product not found</h1>
           <button type="button" className="pdp-back-btn" onClick={() => navigate('/collection')}>
             <ArrowLeft size={16} strokeWidth={1.5} />
             <span>Back to collection</span>
@@ -323,7 +323,7 @@ export function ProductDetailPage({ productId }) {
                     type="button"
                     role="tab"
                     aria-selected={idx === safeImageIndex}
-                    aria-label={slide.type === 'video' ? 'Watch timepiece video' : `View photo ${idx + 1}`}
+                    aria-label={slide.type === 'video' ? 'Play product video' : `View photo ${idx + 1}`}
                     className={`pdp-thumb-btn ${slide.type === 'video' ? 'pdp-thumb-video' : ''} ${idx === safeImageIndex ? 'is-active' : ''}`}
                     onClick={() => setActiveImageIndex(idx)}
                   >
@@ -369,7 +369,7 @@ export function ProductDetailPage({ productId }) {
 
             {product.variants?.length > 0 && (
               <div className="pdp-variants">
-                <span className="pdp-label">Edition and case size</span>
+                <span className="pdp-label">Edition / Details</span>
                 <div className="pdp-variant-list">
                   {product.variants.map((variant) => (
                     <button

@@ -32,7 +32,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
     setCheckoutError('');
 
     if (!isAuthenticated) {
-      setCheckoutError('Please sign in with Google before placing a timepiece reservation.');
+      setCheckoutError('Please sign in with Google before placing an order reservation.');
       return;
     }
 
@@ -79,7 +79,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
             <span className="cp-eyebrow">Pending payment verification</span>
             <h1 className="cp-title">Reservation recorded</h1>
             <p className="cp-confirmed-copy">
-              Thank you{customerName ? `, ${customerName}` : ''}. Your timepiece quote request has
+              Thank you{customerName ? `, ${customerName}` : ''}. Your order request has
               been recorded for {user?.email || customerEmail || 'your account'}. Fulfillment and
               dispatch remain locked until server-side payment verification completes.
             </p>
@@ -92,7 +92,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
             <header className="cp-header">
               <div>
                 <span className="cp-eyebrow">
-                  {isCheckout ? 'Direct concierge checkout' : 'Selected timepieces'}
+                  {isCheckout ? 'Direct concierge checkout' : 'Selected items'}
                 </span>
                 <h1 className="cp-title">
                   {isCheckout ? 'Checkout' : `Your bag (${cartCount})`}
@@ -187,7 +187,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                       </div>
 
                       <div className="cp-checkout-items-preview">
-                        <h2 className="cp-section-label">Timepieces in order ({cartCount})</h2>
+                        <h2 className="cp-section-label">Items in order ({cartCount})</h2>
                         <ul className="cp-mini-list">
                           {items.map((item) => (
                             <li key={`${item.productId}-${item.variantId}`} className="cp-mini-item">
@@ -272,7 +272,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
 
                   <div className="cp-summary-lines">
                     <div className="cp-summary-line">
-                      <span>Subtotal ({cartCount} {cartCount === 1 ? 'piece' : 'pieces'})</span>
+                      <span>Subtotal ({cartCount} {cartCount === 1 ? 'item' : 'items'})</span>
                       <span>{formatInr(subtotal)}</span>
                     </div>
                     <div className="cp-summary-line">
@@ -331,7 +331,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
 
                   <div className="cp-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />
-                    <span>Authenticity certificate and 2-year mechanical warranty</span>
+                    <span>Quality-checked products and insured courier delivery</span>
                   </div>
                 </aside>
               </div>

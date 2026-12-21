@@ -444,7 +444,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0, initialCate
           <h1 className="rlb-empty-title">New collection coming soon</h1>
           <p className="rlb-empty-copy">
             Our curated collection is being refreshed with upcoming releases. Check back soon or
-            reach out via Support if you are looking for a specific piece.
+            reach out via Support if you are looking for a specific item.
           </p>
           <button
             type="button"
@@ -481,7 +481,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0, initialCate
               {selectedCategory === 'All' ? 'Curated collection' : selectedCategory}
             </h1>
             <span className="rlb-mgrid-count">
-              {filteredProducts.length} {filteredProducts.length === 1 ? 'piece' : 'pieces'}
+              {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
             </span>
           </div>
         </header>
@@ -703,7 +703,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0, initialCate
             )}
 
             <span className="rlb-pc-count">
-              {filteredProducts.length} {filteredProducts.length === 1 ? 'piece' : 'pieces'}
+              {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
             </span>
 
             {hasActiveFilters && (
@@ -720,9 +720,9 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0, initialCate
 
         {!activeLook ? (
           <div className="rlb-filter-empty">
-            <p>No pieces match the selected category and brand filters.</p>
+            <p>No items match the selected category and brand filters.</p>
             <button type="button" className="rlb-pc-reset-btn" onClick={handleResetFilters}>
-              Show all pieces
+              Show all items
             </button>
           </div>
         ) : (
@@ -814,7 +814,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0, initialCate
                     type="button"
                     role="tab"
                     aria-selected={idx === safePhotoIndex}
-                    aria-label={slide.type === 'video' ? 'Watch timepiece video' : `View photo ${idx + 1}`}
+                    aria-label={slide.type === 'video' ? 'Play product video' : `View photo ${idx + 1}`}
                     className={`rlb-thumb-btn ${slide.type === 'video' ? 'rlb-thumb-video' : ''} ${idx === safePhotoIndex ? 'is-active' : ''}`}
                     onClick={() => setActivePhotoIndex(idx)}
                   >
@@ -856,7 +856,7 @@ export function RunwayLookbook({ looks: propLooks, initialIndex = 0, initialCate
               <p className="rlb-detail-desc">{featuredProduct.description}</p>
 
               {featuredProduct.specs?.length > 0 && (
-                <ul className="rlb-detail-specs" aria-label="Watch Specifications">
+                <ul className="rlb-detail-specs" aria-label="Product Specifications">
                   {featuredProduct.specs.slice(0, 4).map((spec) => (
                     <li key={spec}>{spec}</li>
                   ))}

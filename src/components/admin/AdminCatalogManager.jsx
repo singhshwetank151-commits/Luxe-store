@@ -58,12 +58,12 @@ function getVideoExt(mime, fileName = '') {
 }
 
 function makeSuggestedSku(name) {
-  const base = slugifyProductName(name || 'watch')
+  const base = slugifyProductName(name || 'item')
     .replace(/-/g, '')
     .slice(0, 6)
     .toUpperCase();
   const suffix = String(Math.floor(100 + Math.random() * 900));
-  return `LS-${base || 'TIME'}-${suffix}`;
+  return `LS-${base || 'LUXE'}-${suffix}`;
 }
 
 function extractOrderedProductImages(prod) {
@@ -107,7 +107,7 @@ function createEmptyDraft(categories) {
     imageUrls: [],
     videoUrl: '',
     status: 'active',
-    specsText: 'Mechanical Automatic\nSapphire Crystal\n100m Water Resistance',
+    specsText: '',
     postToDiscord: true,
   };
 }
@@ -252,7 +252,7 @@ function ProductEditorForm({
       if (!ai.name) {
         setBothStatus({
           type: 'error',
-          text: 'AI could not identify this timepiece clearly. Try a sharper dial photo or fill manually.',
+          text: 'AI could not identify this product clearly. Try a sharper photo or fill manually.',
         });
         return;
       }
@@ -339,7 +339,7 @@ function ProductEditorForm({
       return;
     }
     if (imageUrls.length >= MAX_PRODUCT_IMAGES) {
-      setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per timepiece.` });
+      setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per product.` });
       return;
     }
     const isFirstPhoto = imageUrls.length === 0;
@@ -379,7 +379,7 @@ function ProductEditorForm({
     if (files.length === 0 || !supabase) return;
 
     if (remainingSlots <= 0) {
-      setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per timepiece.` });
+      setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per product.` });
       if (fileRef.current) fileRef.current.value = '';
       return;
     }
@@ -410,7 +410,7 @@ function ProductEditorForm({
     let lastErr = '';
 
     try {
-      const slug = slugifyProductName(form.name || form.sku || 'watch') || 'watch';
+      const slug = slugifyProductName(form.name || form.sku || 'item') || 'item';
       const batchTs = Date.now();
 
       for (let i = 0; i < validFiles.length; i++) {
@@ -490,7 +490,7 @@ function ProductEditorForm({
     }
 
     if (file.size > MAX_VIDEO_FILE_BYTES) {
-      setFeedback({ type: 'error', text: 'Timepiece video must be 50 MB or smaller.' });
+      setFeedback({ type: 'error', text: 'Product video must be 50 MB or smaller.' });
       if (videoFileRef.current) videoFileRef.current.value = '';
       return;
     }
@@ -498,7 +498,7 @@ function ProductEditorForm({
     const initialVideoUrl = latestVideoUrlRef.current;
     setUploadingVideo(true);
     try {
-      const slug = slugifyProductName(form.name || form.sku || 'watch') || 'watch';
+      const slug = slugifyProductName(form.name || form.sku || 'item') || 'item';
       const ext = getVideoExt(file.type, file.name);
       const contentType = file.type || (ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4');
       const path = `catalog/${slug}-${Date.now()}.${ext}`;
@@ -518,7 +518,7 @@ function ProductEditorForm({
       const { data: pub } = supabase.storage.from('product-videos').getPublicUrl(path);
       if (pub?.publicUrl && latestVideoUrlRef.current === initialVideoUrl) {
         updateField('videoUrl', pub.publicUrl);
-        setFeedback({ type: 'success', text: 'Timepiece video uploaded.' });
+        setFeedback({ type: 'success', text: 'Product video uploaded.' });
       }
     } catch (err) {
       setFeedback({
@@ -645,7 +645,7 @@ function ProductEditorForm({
       }
 
       // Create new product
-      const baseSlug = slugifyProductName(d.name) || 'timepiece';
+      const baseSlug = slugifyProductName(d.name) || 'product';
       const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
 
       const { data: created, error: insertErr } = await withNetworkGuard(
@@ -737,7 +737,7 @@ function ProductEditorForm({
   return (
     <form className="adm-panel adm-product-editor" onSubmit={handleSubmit}>
       <div className="adm-panel-head">
-        <h2>{isEditing ? `Edit timepiece · ${initialDraft.name}` : 'Add new timepiece'}</h2>
+        <h2>{isEditing ? `Edit product · ${initialDraft.name}` : 'Add new product'}</h2>
         <button type="button" className="adm-secondary-btn" onClick={onCancel}>
           <X size={16} strokeWidth={1.5} />
           <span>Cancel</span>
@@ -746,12 +746,12 @@ function ProductEditorForm({
 
       <div className="adm-product-form-grid">
         <label className="adm-field">
-          <span>Watch name</span>
+          <span>Product name</span>
           <input
             type="text"
             required
             maxLength={120}
-            placeholder="Sovereign Rose Skeleton"
+            placeholder="Dior Sauvage EDP / MK Watch / Coach Tote"
             value={form.name}
             onChange={(e) => updateField('name', e.target.value)}
           />
@@ -857,7 +857,7 @@ function ProductEditorForm({
           <input
             type="text"
             maxLength={260}
-            placeholder="41mm Brushed Steel Mechanical Chronograph"
+            placeholder="e.g. 100ml EDP / Genuine Leather / Size UK 9 / 41mm"
             value={form.shortDescription}
             onChange={(e) => updateField('shortDescription', e.target.value)}
           />
@@ -928,7 +928,7 @@ function ProductEditorForm({
                   className={`adm-gallery-tile ${idx === 0 ? 'is-cover' : ''}`}
                 >
                   <div className="adm-gallery-thumb">
-                    <img src={url} alt={`${form.name || 'Watch'} view ${idx + 1}`} />
+                    <img src={url} alt={`${form.name || 'Product'} view ${idx + 1}`} />
                     {idx === 0 && <span className="adm-cover-tag">Cover</span>}
                     <button
                       type="button"
@@ -978,7 +978,7 @@ function ProductEditorForm({
           ) : (
             <div className="adm-gallery-empty">
               <ImageIcon size={18} strokeWidth={1.5} />
-              <span>Upload photos of the watch — AI &amp; Google Lens will identify it and auto-fill details so you only enter the price.</span>
+              <span>Upload product photos — AI &amp; Google Lens will identify it and auto-fill details so you only enter the price.</span>
             </div>
           )}
 
@@ -1058,7 +1058,7 @@ function ProductEditorForm({
           </div>
         </div>
 
-        {/* TIMEPIECE VIDEO (OPTIONAL) */}
+        {/* PRODUCT VIDEO (OPTIONAL) */}
         <div className="adm-field adm-full-span">
           <span>Product video (optional · MP4, WebM, MOV up to 50 MB)</span>
 
@@ -1117,7 +1117,7 @@ function ProductEditorForm({
           ) : (
             <div className="adm-gallery-empty">
               <Video size={18} strokeWidth={1.5} />
-              <span>Upload a wrist-roll or movement clip to showcase this timepiece in motion.</span>
+              <span>Upload a short clip to showcase this product in motion.</span>
             </div>
           )}
         </div>
@@ -1127,7 +1127,7 @@ function ProductEditorForm({
           <textarea
             rows={7}
             maxLength={4000}
-            placeholder="Hand-finished case framing an open-worked automatic calibre..."
+            placeholder="Detailed luxury overview, materials, notes, sizing, or finish..."
             value={form.fullDescription}
             onChange={(e) => updateField('fullDescription', e.target.value)}
           />
@@ -1138,7 +1138,7 @@ function ProductEditorForm({
             <span>Key specifications (one per line)</span>
             <textarea
               rows={8}
-              placeholder={'Movement: Calibre LS-901 Automatic\nCrystal: Anti-reflective Sapphire\nWater Resistance: 100m'}
+              placeholder={'Brand: ...\nMaterial / Notes: ...\nSize / Volume: ...'}
               value={form.specsText}
               onChange={(e) => updateField('specsText', e.target.value)}
             />
@@ -1176,7 +1176,7 @@ function ProductEditorForm({
       <div className="adm-inline-actions">
         <button type="submit" className="adm-primary-btn" disabled={saving || uploadingAny || identifyingImage}>
           <Check size={16} strokeWidth={1.5} />
-          <span>{saving ? 'Saving...' : isEditing ? 'Save timepiece changes' : 'Create timepiece'}</span>
+          <span>{saving ? 'Saving...' : isEditing ? 'Save product changes' : 'Create product'}</span>
         </button>
       </div>
     </form>
@@ -1861,7 +1861,7 @@ export function AdminCatalogManager({
           <input
             type="search"
             className="adm-search"
-            placeholder="Search timepiece, SKU, brand, or category..."
+            placeholder="Search product, SKU, brand, or category..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -1907,7 +1907,7 @@ export function AdminCatalogManager({
           onClick={() => setEditorDraft(createEmptyDraft(categories))}
         >
           <Plus size={16} strokeWidth={1.5} />
-          <span>Add timepiece</span>
+          <span>Add product</span>
         </button>
       </div>
 
@@ -1973,7 +1973,7 @@ export function AdminCatalogManager({
 
         {filteredProducts.length === 0 && (
           <p className="adm-empty">
-            No products match this filter. Click &ldquo;Add timepiece&rdquo; to publish a watch to your live storefront.
+            No products match this filter. Click &ldquo;Add product&rdquo; to publish an item to your live storefront.
           </p>
         )}
       </div>

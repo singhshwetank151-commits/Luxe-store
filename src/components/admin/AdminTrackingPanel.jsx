@@ -129,8 +129,8 @@ function buildMailtoUrl(email, name, productTitle, addedToCart) {
   const cleanEmail = String(email || '').trim();
   if (!cleanEmail || !cleanEmail.includes('@')) return '';
   const subject = addedToCart
-    ? `Still interested in the ${productTitle || 'timepiece'}? — Luxe Store`
-    : `About the ${productTitle || 'timepiece'} you viewed — Luxe Store`;
+    ? `Still interested in ${productTitle || 'your item'}? — Luxe Store`
+    : `About the ${productTitle || 'item'} you viewed — Luxe Store`;
   const body = buildFollowUpMessage(name, productTitle, addedToCart);
   return `mailto:${cleanEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
@@ -326,7 +326,7 @@ export function AdminTrackingPanel({
           <div className="adm-funnel-list">
             {[
               { label: 'Visited store', count: summary.uniquePeople },
-              { label: 'Viewed timepiece', count: summary.productViewerPeople },
+              { label: 'Viewed product', count: summary.productViewerPeople },
               { label: 'Added to bag', count: summary.addToBagPeople },
               { label: 'Started checkout', count: summary.checkoutPeople },
               { label: 'Submitted order', count: summary.orderPeople },
@@ -455,7 +455,7 @@ export function AdminTrackingPanel({
           <input
             type="search"
             className="adm-search"
-            placeholder="Search person, email, phone, source, browser, or timepiece..."
+            placeholder="Search person, email, phone, source, browser, or product..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -567,7 +567,7 @@ export function AdminTrackingPanel({
                       {contactLine ? <span>{contactLine} · </span> : null}
                       <span>
                         {person.totalProductViews}{' '}
-                        {person.totalProductViews === 1 ? 'watch view' : 'watch views'} across{' '}
+                        {person.totalProductViews === 1 ? 'product view' : 'product views'} across{' '}
                         {person.uniqueProductsCount}{' '}
                         {person.uniqueProductsCount === 1 ? 'item' : 'items'}
                       </span>

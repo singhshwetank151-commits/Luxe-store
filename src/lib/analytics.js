@@ -269,7 +269,7 @@ export async function trackProductEvent(product, eventType = 'product_view', met
   return sendTrackingRpc({
     targetId: productId,
     slug: product.slug || productId,
-    title: product.title || product.name || 'Untitled Timepiece',
+    title: product.title || product.name || 'Untitled Product',
     price: product.price ?? null,
     eventType,
     metadata: {

@@ -65,7 +65,7 @@ export function CollectionSkeleton() {
 
 export function ProductDetailSkeleton() {
   return (
-    <main className="sk-page" aria-label="Loading timepiece details" aria-busy="true">
+    <main className="sk-page" aria-label="Loading product details" aria-busy="true">
       <div className="sk-container sk-narrow">
         <span className="sk-bone sk-w-140 sk-h-16 sk-mb-24" />
         <div className="sk-pdp-grid">

@@ -1192,7 +1192,7 @@ export function AdminPanel() {
                   >
                     <AlertTriangle size={18} strokeWidth={1.5} />
                     <div>
-                      <strong>{lowStockCount} watch{lowStockCount === 1 ? '' : 'es'} low or out of stock</strong>
+                      <strong>{lowStockCount} product{lowStockCount === 1 ? '' : 's'} low or out of stock</strong>
                       <span>Restock inventory quantities</span>
                     </div>
                     <ArrowRight size={16} strokeWidth={1.5} />
@@ -1213,7 +1213,7 @@ export function AdminPanel() {
                 }}
               >
                 <Plus size={16} strokeWidth={1.5} />
-                <span>Add timepiece</span>
+                <span>Add product</span>
               </button>
               <button
                 type="button"
@@ -1247,7 +1247,7 @@ export function AdminPanel() {
                 </small>
               </article>
               <article className="adm-kpi-card">
-                <span>Catalog watches</span>
+                <span>Catalog products</span>
                 <strong>{analytics?.total_products ?? adminProducts.length}</strong>
                 <small>Low/out of stock: {lowStockCount}</small>
               </article>
@@ -1296,7 +1296,7 @@ export function AdminPanel() {
 
               <div className="adm-panel">
                 <div className="adm-panel-head">
-                  <h2>Top timepieces</h2>
+                  <h2>Top products</h2>
                 </div>
                 <div className="adm-compact-list">
                   {(analytics?.best_sellers || []).map((item) => (

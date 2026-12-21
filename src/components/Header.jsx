@@ -270,7 +270,7 @@ export function Header() {
             </nav>
 
             <div className="mobile-nav-foot">
-              <span>Mechanical skeleton atelier</span>
+              <span>Curated luxury boutique</span>
             </div>
           </aside>
         </>

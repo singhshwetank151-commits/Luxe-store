@@ -284,7 +284,7 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
       personProd = {
         productId: row.product_id,
         productSlug: row.product_slug || row.product_id,
-        title: row.product_title || 'Untitled Timepiece',
+        title: row.product_title || 'Untitled Product',
         price: row.product_price,
         visitCount: 0,
         detailViews: 0,
@@ -321,7 +321,7 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
       prod = {
         productId: row.product_id,
         productSlug: row.product_slug || row.product_id,
-        title: row.product_title || 'Untitled Timepiece',
+        title: row.product_title || 'Untitled Product',
         price: row.product_price,
         totalViews: 0,
         detailViews: 0,
