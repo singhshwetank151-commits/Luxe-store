@@ -2,7 +2,7 @@ const SITE_ORIGIN = 'https://luxestore.rz.pe';
 const DEFAULT_TITLE = 'Luxe Store | Luxury Watches, Perfumes, Purses & Style';
 const DEFAULT_DESCRIPTION =
   "Shop curated men's & women's watches, perfumes, purses, goggles, shoes, and clothing at Luxe Store with insured delivery.";
-const DEFAULT_IMAGE = `${SITE_ORIGIN}/hero-collection.jpg`;
+const DEFAULT_IMAGE = `${SITE_ORIGIN}/hero-collection.png`;
 
 function setMetaTag(attrName, attrValue, content) {
   let el = document.head.querySelector(`meta[${attrName}="${attrValue}"]`);
