@@ -482,12 +482,13 @@
 
 @media (max-width: 767px) {
   .cp-page {
-    padding: calc(68px + env(safe-area-inset-top)) 14px calc(96px + env(safe-area-inset-bottom));
+    padding: calc(68px + env(safe-area-inset-top)) 14px calc(104px + env(safe-area-inset-bottom));
   }
 
   .cp-back-btn {
-    min-height: 36px;
+    min-height: 42px;
     margin-bottom: 8px;
+    padding: 6px 0;
   }
 
   .cp-header {
@@ -515,13 +516,15 @@
   }
 
   .cp-item-qty button {
-    width: 32px;
-    height: 32px;
+    width: 38px;
+    height: 38px;
   }
 
   .cp-remove-btn {
-    min-height: 32px;
-    padding: 4px;
+    min-height: 38px;
+    min-width: 38px;
+    justify-content: center;
+    padding: 6px;
     font-size: 12px;
   }
 
@@ -590,8 +593,8 @@
   }
 
   .cp-form-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: 1fr;
+    gap: 12px;
     margin-bottom: 16px;
   }
 
@@ -599,7 +602,7 @@
     width: 100%;
     min-width: 0;
     max-width: 100%;
-    min-height: 42px;
-    font-size: 15px;
+    min-height: 44px;
+    font-size: 16px;
   }
 }

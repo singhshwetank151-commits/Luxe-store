@@ -1389,7 +1389,53 @@
 @media (max-width: 767px) {
   .adm-url-add-group {
     width: 100%;
+    min-width: 0;
     flex-direction: column;
+  }
+
+  .adm-search-wrap {
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .adm-discord-row-controls input {
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .adm-discord-row-controls button {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+
+  .adm-mini-btn {
+    min-height: 36px;
+    min-width: 36px;
+  }
+
+  .adm-tile-remove {
+    width: 32px;
+    height: 32px;
+  }
+
+  .adm-cat-chip {
+    min-height: 38px;
+    height: auto;
+    padding: 6px 12px;
+  }
+
+  .adm-filter-pill {
+    min-height: 38px;
+    height: auto;
+    padding: 6px 12px;
+  }
+
+  .adm-tx-row {
+    flex-wrap: wrap;
   }
 
   .adm-gallery-grid {

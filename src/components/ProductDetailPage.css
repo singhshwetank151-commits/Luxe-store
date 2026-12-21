@@ -516,17 +516,23 @@
 
 @media (max-width: 767px) {
   .pdp-page {
-    padding: calc(68px + env(safe-area-inset-top)) 14px calc(98px + env(safe-area-inset-bottom));
+    padding: calc(68px + env(safe-area-inset-top)) 14px calc(104px + env(safe-area-inset-bottom));
   }
 
   .pdp-back-btn {
-    min-height: 36px;
-    margin-bottom: 10px;
+    min-height: 42px;
+    margin-bottom: 8px;
+    padding: 6px 0;
+  }
+
+  .pdp-nav-btn {
+    width: 42px;
+    height: 42px;
   }
 
   .pdp-thumb-btn {
-    width: 54px;
-    height: 54px;
+    width: 56px;
+    height: 56px;
   }
 
   .pdp-title {
@@ -543,12 +549,24 @@
     margin-bottom: 14px;
   }
 
+  .pdp-desc-toggle {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 0;
+  }
+
   .pdp-variant-list {
     margin-bottom: 14px;
   }
 
   .pdp-variant-btn {
-    height: 40px;
+    min-height: 42px;
+    height: auto;
+  }
+
+  .pdp-spec-tile {
+    padding: 9px 10px;
   }
 
   .pdp-actions {

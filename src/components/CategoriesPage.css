@@ -275,12 +275,13 @@
 
 @media (max-width: 767px) {
   .cat-page {
-    padding: calc(68px + env(safe-area-inset-top)) 14px calc(76px + env(safe-area-inset-bottom));
+    padding: calc(68px + env(safe-area-inset-top)) 14px calc(84px + env(safe-area-inset-bottom));
   }
 
   .cat-back-btn {
-    min-height: 36px;
-    margin-bottom: 8px;
+    min-height: 42px;
+    margin-bottom: 6px;
+    padding: 6px 0;
   }
 
   .cat-header {
@@ -289,13 +290,24 @@
     margin-bottom: 16px;
   }
 
+  .cat-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .cat-all-btn {
+    min-height: 42px;
+    height: auto;
+    padding: 8px 14px;
+  }
+
   .cat-title {
     font-size: 23px;
   }
 
   .cat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 10px;
   }
 
   .cat-count-badge {
@@ -306,12 +318,12 @@
   }
 
   .cat-body {
-    padding: 11px 12px 13px;
+    padding: 11px 11px 13px;
     gap: 4px;
   }
 
   .cat-name {
-    font-size: 15px;
+    font-size: 14.5px;
     line-height: 1.24;
   }
 
