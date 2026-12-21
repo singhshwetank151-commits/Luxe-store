@@ -397,7 +397,7 @@ body,
   transform: scale(0.98);
 }
 
-/* Right Centerpiece Watch Column (contained, never overlaps text or CTA) */
+/* Right Multi-Category Editorial Showcase Column (contained, never overlaps text or CTA) */
 .hero-visual {
   position: relative;
   display: flex;
@@ -407,13 +407,13 @@ body,
   padding: 16px;
 }
 
-/* Calm Static Horological Chapter Ring centered behind the watch */
+/* Calm Concentric Architectural Halo behind the editorial frame */
 .ring-3d-layer {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(94%, 560px);
+  width: min(98%, 580px);
   pointer-events: none;
   z-index: 5;
 }
@@ -428,17 +428,37 @@ body,
   position: relative;
   z-index: 15;
   pointer-events: none;
-  width: min(100%, 620px);
+  width: min(100%, 490px);
   animation: fadeRise 440ms var(--ease-out) 100ms both;
+}
+
+.hero-showcase-frame {
+  aspect-ratio: 1 / 1;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 240, 220, 0.16);
+  background-color: #2e0307;
+  box-shadow: 0 28px 60px rgba(14, 1, 3, 0.56);
+}
+
+.hero-showcase-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(118, 12, 21, 0) 58%,
+    rgba(36, 3, 6, 0.42) 100%
+  );
 }
 
 .hero-watch-img {
   display: block;
   width: 100%;
-  max-height: 64dvh;
-  height: auto;
-  object-fit: contain;
-  filter: drop-shadow(0 18px 28px rgba(18, 2, 4, 0.45));
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 
 /* Bottom Social Icons */
@@ -487,8 +507,8 @@ body,
     min-height: 320px;
   }
 
-  .hero-watch-img {
-    max-height: 50dvh;
+  .hero-watch-container {
+    width: min(100%, 400px);
   }
 }
 
@@ -824,11 +844,11 @@ body,
   }
 
   .hero-watch-container {
-    width: min(90vw, 340px);
+    width: min(86vw, 310px);
   }
 
-  .hero-watch-img {
-    max-height: 260px;
+  .hero-showcase-frame {
+    border-radius: 18px;
   }
 
   .social-bar {

@@ -31,14 +31,14 @@ export function Hero() {
           </div>
         </section>
 
-        {/* Right Centerpiece Watch Stage (non-overlapping dedicated grid column) */}
+        {/* Right Multi-Category Editorial Showcase (non-overlapping dedicated grid column) */}
         <div className="hero-visual">
           <GradientRing3D layer="back" />
-          <div className="hero-watch-container">
+          <div className="hero-watch-container hero-showcase-frame">
             <img
-              src={withBase('/watch.png')}
-              alt="Luxe Store curated collection centerpiece"
-              className="hero-watch-img"
+              src={withBase('/hero-collection.jpg')}
+              alt="Luxe Store curated collection featuring watches, perfumes, purses, goggles, shoes, and clothing"
+              className="hero-watch-img hero-showcase-img"
             />
           </div>
         </div>

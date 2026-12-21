@@ -763,7 +763,7 @@ test('SEO metadata, schema & sitemap: index.html has concise title, description,
   assert.ok(/<meta\s[^>]*name="description"\s[^>]*content="[^"]{50,165}"/i.test(html));
   assert.ok(/<link\s[^>]*rel="canonical"\s[^>]*href="https:\/\/luxestore\.rz\.pe\/"/i.test(html));
   assert.ok(/<meta\s[^>]*property="og:title"\s[^>]*content="[^"]+"/i.test(html));
-  assert.ok(/<meta\s[^>]*property="og:image"\s[^>]*content="https:\/\/luxestore\.rz\.pe\/watch\.png"/i.test(html));
+  assert.ok(/<meta\s[^>]*property="og:image"\s[^>]*content="https:\/\/luxestore\.rz\.pe\/hero-collection\.jpg"/i.test(html));
 
   const ldMatch = html.match(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/i);
   assert.ok(ldMatch, 'Expected structured data JSON-LD script block');
