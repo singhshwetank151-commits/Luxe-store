@@ -1,14 +1,27 @@
 import { useMemo } from 'react';
 import { ArrowLeft, ArrowUpRight, Layers } from 'lucide-react';
 import { extractCategorySummaries, FALLBACK_WATCH_IMAGE } from '../data/catalog';
+import { withBase } from '../lib/basePath';
 import { useCatalog, useRouter } from '../context/storeHooks';
 import './CategoriesPage.css';
 
-function handleCategoryImgError(e) {
+const CATEGORY_EDITORIAL_IMAGES = {
+  'mens-watches': withBase('/categories/mens-watches.jpg'),
+  perfumes: withBase('/categories/perfumes.jpg'),
+  'mens-purses': withBase('/categories/mens-purses.jpg'),
+  goggles: withBase('/categories/goggles.jpg'),
+  'ladies-watches': withBase('/categories/ladies-watches.jpg'),
+  timepieces: withBase('/products/watch-burgundy-skeleton.png'),
+};
+
+function handleCategoryImgError(e, fallbackUrl) {
   const img = e.currentTarget;
-  if (img.dataset.fallbackApplied === '1') return;
+  if (img.dataset.fallbackApplied === '1') {
+    img.src = FALLBACK_WATCH_IMAGE;
+    return;
+  }
   img.dataset.fallbackApplied = '1';
-  img.src = FALLBACK_WATCH_IMAGE;
+  img.src = fallbackUrl || FALLBACK_WATCH_IMAGE;
 }
 
 export function CategoriesPage() {
@@ -87,11 +100,11 @@ export function CategoriesPage() {
                       {cat.count} {cat.count === 1 ? 'item' : 'items'}
                     </span>
                     <img
-                      src={cat.coverImage}
+                      src={CATEGORY_EDITORIAL_IMAGES[cat.slug] || cat.coverImage}
                       alt={cat.name}
                       className="cat-img"
                       loading={idx < 4 ? 'eager' : 'lazy'}
-                      onError={handleCategoryImgError}
+                      onError={(e) => handleCategoryImgError(e, cat.coverImage)}
                     />
                   </div>
 
