@@ -169,7 +169,7 @@ export function SearchModal({ isOpen, onClose, initialQuery = '', returnFocusRef
       e.stopPropagation();
       const variant = getDefaultVariant(product);
       if (variant?.available === false) return;
-      const res = addToCart(product, variant?.id || product.sku, 1);
+      const res = addToCart(product.id, variant?.id || product.sku);
       if (res?.ok !== false) {
         setJustAddedId(product.id);
         if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
