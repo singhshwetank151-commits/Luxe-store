@@ -106,6 +106,17 @@ export function Header() {
           mobileMenuOpen && !isHome ? 'is-menu-open' : ''
         }`}
       >
+        {isHome && (
+          <button
+            type="button"
+            className="header-home-wordmark"
+            aria-label="Luxe Store Home"
+            onClick={() => navigate('/')}
+          >
+            Luxe Store
+          </button>
+        )}
+
         {!isHome && (
           <button
             type="button"
@@ -119,6 +130,17 @@ export function Header() {
             <span className="logo-dot" />
             <span className="logo-dot" />
             <span className="logo-dot" />
+          </button>
+        )}
+
+        {isHome && (
+          <button
+            type="button"
+            className="header-home-wordmark"
+            aria-label="Luxe Store Home"
+            onClick={() => navigate('/')}
+          >
+            Luxe Store
           </button>
         )}
 
@@ -196,7 +218,18 @@ export function Header() {
             {isAuthenticated && <span className="account-active-inline-dot" aria-hidden="true" />}
           </button>
 
-          {!isHome && (
+          {isHome && (
+          <button
+            type="button"
+            className="header-home-wordmark"
+            aria-label="Luxe Store Home"
+            onClick={() => navigate('/')}
+          >
+            Luxe Store
+          </button>
+        )}
+
+        {!isHome && (
             <button
               type="button"
               className={`icon-btn mobile-interior-account-btn ${

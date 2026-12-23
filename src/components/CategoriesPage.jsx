@@ -1,20 +1,9 @@
 import { useMemo } from 'react';
 import { ArrowLeft, ArrowUpRight, Layers } from 'lucide-react';
 import { extractCategorySummaries, FALLBACK_WATCH_IMAGE } from '../data/catalog';
-import { withBase } from '../lib/basePath';
+import { CATEGORY_EDITORIAL_IMAGES } from '../data/categoryCovers';
 import { useCatalog, useRouter } from '../context/storeHooks';
 import './CategoriesPage.css';
-
-const CATEGORY_EDITORIAL_IMAGES = {
-  'mens-watches': withBase('/category-covers/mens-watches.jpg'),
-  perfumes: withBase('/category-covers/perfumes.jpg'),
-  'mens-purses': withBase('/category-covers/mens-purses.jpg'),
-  'ladies-purses': withBase('/category-covers/ladies-purses.jpg'),
-  goggles: withBase('/category-covers/goggles.jpg'),
-  'ladies-watches': withBase('/category-covers/ladies-watches.jpg'),
-  shoes: withBase('/category-covers/shoes.jpg'),
-  clothing: withBase('/category-covers/clothing.jpg'),
-};
 
 function handleCategoryImgError(e, fallbackUrl) {
   const img = e.currentTarget;

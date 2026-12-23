@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Play, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
+import { getDiscountPercent } from '../lib/inventorySummary';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
@@ -348,9 +349,36 @@ export function ProductDetailPage({ productId }) {
           <div className="pdp-info">
             <div className="pdp-top-meta">
               <span className="pdp-category">{product.subtitle || product.category}</span>
-              <p className="pdp-price">{product.formattedPrice}</p>
+              <div className="pdp-price-wrap">
+                <p className="pdp-price">{product.formattedPrice}</p>
+                {product.formattedOriginalPrice && (
+                  <>
+                    <span className="pdp-orig-price">{product.formattedOriginalPrice}</span>
+                    {getDiscountPercent(product.price, product.originalPrice) > 0 && (
+                      <span className="pdp-discount-pill">
+                        Save {getDiscountPercent(product.price, product.originalPrice)}%
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
             <h1 className="pdp-title">{product.title}</h1>
+            <div className="pdp-stock-row">
+              <span
+                className={`pdp-stock-badge ${
+                  product.stockStatus === 'out_of_stock' || product.stockQuantity === 0
+                    ? 'is-out'
+                    : 'is-in'
+                }`}
+              >
+                {product.stockStatus === 'out_of_stock' || product.stockQuantity === 0
+                  ? 'Sold out'
+                  : product.stockQuantity !== null && product.stockQuantity <= 3
+                  ? `Only ${product.stockQuantity} left in stock`
+                  : 'In stock · Ready for insured dispatch'}
+              </span>
+            </div>
 
             <div className="pdp-desc-wrap">
               <p className={`pdp-description ${hasLongDescription && !descExpanded ? 'is-clamped' : ''}`}>

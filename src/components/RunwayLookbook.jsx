@@ -26,6 +26,7 @@ import {
 } from '../data/catalog';
 import { MAX_SEARCH_QUERY_LENGTH, sanitizeSearchQuery, searchCatalogProducts } from '../lib/search';
 import { trackJourneyEvent, trackProductEvent } from '../lib/analytics';
+import { getDiscountPercent } from '../lib/inventorySummary';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
 import { CollectionSkeleton } from './PageSkeleton';
@@ -106,6 +107,7 @@ export function RunwayLookbook({
     resolveCategoryNameBySlug(catalogProducts, initialCategorySlug)
   );
   const [selectedBrand, setSelectedBrand] = useState('All');
+  const [sortBy, setSortBy] = useState('featured');
   const [searchQuery, setSearchQuery] = useState(() => sanitizeSearchQuery(initialSearchQuery));
   const [mobileVisibleCount, setMobileVisibleCount] = useState(MOBILE_PAGE_SIZE);
 
@@ -157,8 +159,15 @@ export function RunwayLookbook({
       brand: activeBrand,
     });
     const cleanQ = sanitizeSearchQuery(searchQuery);
-    return cleanQ ? searchCatalogProducts(base, cleanQ) : base;
-  }, [catalogProducts, selectedCategory, activeBrand, searchQuery]);
+    const searched = cleanQ ? searchCatalogProducts(base, cleanQ) : base;
+    if (sortBy === 'price_asc') {
+      return [...searched].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+    }
+    if (sortBy === 'price_desc') {
+      return [...searched].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+    }
+    return searched;
+  }, [catalogProducts, selectedCategory, activeBrand, searchQuery, sortBy]);
 
   const filteredLooks = useMemo(() => {
     const orderById = new Map();
@@ -169,7 +178,7 @@ export function RunwayLookbook({
       if (catalogProducts.length === 0) return true;
       return orderById.has(prod.id);
     });
-    if (sanitizeSearchQuery(searchQuery)) {
+    if (sanitizeSearchQuery(searchQuery) || sortBy !== 'featured') {
       matched.sort((a, b) => {
         const ra = orderById.get(a.productIds[0]) ?? Number.MAX_SAFE_INTEGER;
         const rb = orderById.get(b.productIds[0]) ?? Number.MAX_SAFE_INTEGER;
@@ -177,7 +186,7 @@ export function RunwayLookbook({
       });
     }
     return matched;
-  }, [looks, filteredProducts, productLookup, catalogProducts.length, searchQuery]);
+  }, [looks, filteredProducts, productLookup, catalogProducts.length, searchQuery, sortBy]);
 
   const totalLooks = filteredLooks.length;
   const safeActiveIndex =
@@ -185,7 +194,18 @@ export function RunwayLookbook({
 
   const cleanSearchQuery = sanitizeSearchQuery(searchQuery);
   const hasActiveFilters =
-    selectedCategory !== 'All' || activeBrand !== 'All' || Boolean(cleanSearchQuery);
+    selectedCategory !== 'All' ||
+    activeBrand !== 'All' ||
+    sortBy !== 'featured' ||
+    Boolean(cleanSearchQuery);
+
+  const handleSortChange = useCallback((value) => {
+    setSortBy(value);
+    setActiveIndex(0);
+    setActivePhotoIndex(0);
+    setMobileVisibleCount(MOBILE_PAGE_SIZE);
+    railRef.current?.scrollTo({ top: 0 });
+  }, []);
 
   const handleSearchChange = useCallback((value) => {
     setSearchQuery(value);
@@ -245,6 +265,7 @@ export function RunwayLookbook({
   const handleResetFilters = useCallback(() => {
     setSelectedCategory('All');
     setSelectedBrand('All');
+    setSortBy('featured');
     setSearchQuery('');
     setActiveIndex(0);
     setActivePhotoIndex(0);
@@ -539,58 +560,69 @@ export function RunwayLookbook({
           ))}
         </div>
 
-        {(filterBrands.length > 1 || hasActiveFilters || cleanSearchQuery) && (
-          <div className="rlb-mgrid-brand-row">
-            <label className="rlb-mgrid-search-wrap">
-              <Search size={15} strokeWidth={1.5} className="rlb-search-inline-icon" aria-hidden="true" />
-              <input
-                type="search"
-                className="rlb-mgrid-search-input"
-                value={searchQuery}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Filter by name, brand, SKU..."
-                aria-label="Filter collection by search query"
-                maxLength={MAX_SEARCH_QUERY_LENGTH}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="rlb-search-inline-clear"
-                  aria-label="Clear filter search"
-                  onClick={() => handleSearchChange('')}
-                >
-                  <X size={14} strokeWidth={1.5} />
-                </button>
-              )}
-            </label>
-            {filterBrands.length > 1 && (
-              <label className="rlb-mgrid-brand-wrap">
-                <span className="rlb-mgrid-brand-label">Brand</span>
-                <select
-                  aria-label="Filter collection by brand"
-                  className="rlb-mgrid-brand-select"
-                  value={activeBrand}
-                  onChange={(e) => handleSelectBrand(e.target.value)}
-                >
-                  {filterBrands.map((brand) => (
-                    <option key={brand} value={brand}>
-                      {brand === 'All' ? 'All brands' : brand}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {hasActiveFilters && (
+        <div className="rlb-mgrid-brand-row">
+          <label className="rlb-mgrid-search-wrap">
+            <Search size={15} strokeWidth={1.5} className="rlb-search-inline-icon" aria-hidden="true" />
+            <input
+              type="search"
+              className="rlb-mgrid-search-input"
+              value={searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Filter by name, brand, SKU..."
+              aria-label="Filter collection by search query"
+              maxLength={MAX_SEARCH_QUERY_LENGTH}
+            />
+            {searchQuery && (
               <button
                 type="button"
-                className="rlb-pc-reset-btn"
-                onClick={handleResetFilters}
+                className="rlb-search-inline-clear"
+                aria-label="Clear filter search"
+                onClick={() => handleSearchChange('')}
               >
-                Reset
+                <X size={14} strokeWidth={1.5} />
               </button>
             )}
-          </div>
-        )}
+          </label>
+          {filterBrands.length > 1 && (
+            <label className="rlb-mgrid-brand-wrap">
+              <span className="rlb-mgrid-brand-label">Brand</span>
+              <select
+                aria-label="Filter collection by brand"
+                className="rlb-mgrid-brand-select"
+                value={activeBrand}
+                onChange={(e) => handleSelectBrand(e.target.value)}
+              >
+                {filterBrands.map((brand) => (
+                  <option key={brand} value={brand}>
+                    {brand === 'All' ? 'All brands' : brand}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="rlb-mgrid-brand-wrap">
+            <span className="rlb-mgrid-brand-label">Sort</span>
+            <select
+              aria-label="Sort collection"
+              className="rlb-mgrid-brand-select"
+              value={sortBy}
+              onChange={(e) => handleSortChange(e.target.value)}
+            >
+              <option value="featured">Newest</option>
+              <option value="price_asc">Price: Low to high</option>
+              <option value="price_desc">Price: High to low</option>
+            </select>
+          </label>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="rlb-pc-reset-btn"
+              onClick={handleResetFilters}
+            >
+              Reset
+            </button>
+          )}
+        </div>
 
         {filteredProducts.length === 0 ? (
           <div className="rlb-filter-empty is-mobile">
@@ -694,7 +726,12 @@ export function RunwayLookbook({
                   </span>
                   <h2 className="rlb-mgrid-title">{product.title}</h2>
                   <div className="rlb-mgrid-foot">
-                    <span className="rlb-mgrid-price">{product.formattedPrice}</span>
+                    <div className="rlb-price-pair">
+                      <span className="rlb-mgrid-price">{product.formattedPrice}</span>
+                      {product.formattedOriginalPrice && (
+                        <span className="rlb-mgrid-orig">{product.formattedOriginalPrice}</span>
+                      )}
+                    </div>
                     <span className="rlb-mgrid-view-cue" aria-hidden="true">
                       <ArrowUpRight size={16} strokeWidth={1.5} />
                     </span>
@@ -798,6 +835,20 @@ export function RunwayLookbook({
                 </select>
               </label>
             )}
+
+            <label className="rlb-pc-brand-wrap">
+              <span className="rlb-pc-brand-label">Sort</span>
+              <select
+                aria-label="Sort collection"
+                className="rlb-pc-brand-select"
+                value={sortBy}
+                onChange={(e) => handleSortChange(e.target.value)}
+              >
+                <option value="featured">Newest</option>
+                <option value="price_asc">Price: Low to high</option>
+                <option value="price_desc">Price: High to low</option>
+              </select>
+            </label>
 
             <span className="rlb-pc-count">
               {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
@@ -950,7 +1001,21 @@ export function RunwayLookbook({
 
               <h1 className="rlb-detail-title">{featuredProduct.title}</h1>
               <p className="rlb-detail-subtitle">{featuredProduct.subtitle}</p>
-              <p className="rlb-detail-price">{featuredProduct.formattedPrice}</p>
+              <div className="rlb-detail-price-row">
+                <p className="rlb-detail-price">{featuredProduct.formattedPrice}</p>
+                {featuredProduct.formattedOriginalPrice && (
+                  <>
+                    <span className="rlb-detail-orig">
+                      {featuredProduct.formattedOriginalPrice}
+                    </span>
+                    {getDiscountPercent(featuredProduct.price, featuredProduct.originalPrice) > 0 && (
+                      <span className="rlb-discount-pill">
+                        {getDiscountPercent(featuredProduct.price, featuredProduct.originalPrice)}% off
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
 
               <div className="rlb-detail-divider" />
 
@@ -1088,7 +1153,12 @@ export function RunwayLookbook({
                 <div className="rlb-card-bottom">
                   <div className="rlb-card-meta">
                     <h2 className="rlb-card-title">{product.title}</h2>
-                    <p className="rlb-card-price">{product.formattedPrice}</p>
+                    <div className="rlb-price-pair">
+                      <p className="rlb-card-price">{product.formattedPrice}</p>
+                      {product.formattedOriginalPrice && (
+                        <span className="rlb-card-orig">{product.formattedOriginalPrice}</span>
+                      )}
+                    </div>
                   </div>
 
                   {qtyInCart > 0 ? (

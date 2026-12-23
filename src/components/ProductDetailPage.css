@@ -246,12 +246,62 @@
   overflow-wrap: anywhere;
 }
 
+.pdp-price-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .pdp-price {
   font-size: 22px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+.pdp-orig-price {
+  font-size: 14px;
+  color: var(--text-muted);
+  text-decoration: line-through;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdp-discount-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(76, 195, 138, 0.14);
+  border: 1px solid rgba(76, 195, 138, 0.4);
+  color: #bbf7d0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pdp-stock-row {
+  margin-bottom: 14px;
+}
+
+.pdp-stock-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--border-hairline);
+}
+
+.pdp-stock-badge.is-in {
+  background-color: rgba(76, 195, 138, 0.1);
+  border-color: rgba(76, 195, 138, 0.35);
+  color: #bbf7d0;
+}
+
+.pdp-stock-badge.is-out {
+  background-color: rgba(229, 72, 77, 0.14);
+  border-color: rgba(229, 72, 77, 0.45);
+  color: #fecaca;
 }
 
 .pdp-desc-wrap {
