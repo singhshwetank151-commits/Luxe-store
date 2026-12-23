@@ -133,17 +133,6 @@ export function Header() {
           </button>
         )}
 
-        {isHome && (
-          <button
-            type="button"
-            className="header-home-wordmark"
-            aria-label="Luxe Store Home"
-            onClick={() => navigate('/')}
-          >
-            Luxe Store
-          </button>
-        )}
-
         {!isHome && (
           <button
             type="button"
@@ -218,18 +207,7 @@ export function Header() {
             {isAuthenticated && <span className="account-active-inline-dot" aria-hidden="true" />}
           </button>
 
-          {isHome && (
-          <button
-            type="button"
-            className="header-home-wordmark"
-            aria-label="Luxe Store Home"
-            onClick={() => navigate('/')}
-          >
-            Luxe Store
-          </button>
-        )}
-
-        {!isHome && (
+          {!isHome && (
             <button
               type="button"
               className={`icon-btn mobile-interior-account-btn ${
