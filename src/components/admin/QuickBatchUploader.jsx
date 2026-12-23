@@ -707,26 +707,28 @@ export function QuickBatchUploader({
             <button
               type="button"
               className="adm-primary-btn"
-              disabled={uploadingAny || (imageUrls.length === 0 && !urlInput.trim())}
+              disabled={uploadingAny}
               onClick={handleQueueAndNext}
             >
               <ScanSearch size={16} strokeWidth={1.5} />
-              <span>Next item &rarr; (Auto-fill in background)</span>
+              <span>
+                {uploadingAny
+                  ? 'Uploading media...'
+                  : 'Next item \u2192 (Auto-fill in background)'}
+              </span>
             </button>
 
-            {(queue.length > 0 || imageUrls.length > 0) && (
-              <button
-                type="button"
-                className="adm-secondary-btn"
-                disabled={uploadingAny}
-                onClick={handleFinishUploading}
-              >
-                <span>
-                  Finish &amp; enter prices ({draftItemsCount + (imageUrls.length > 0 ? 1 : 0)})
-                </span>
-                <ArrowRight size={15} strokeWidth={1.5} />
-              </button>
-            )}
+            <button
+              type="button"
+              className="adm-secondary-btn"
+              disabled={uploadingAny}
+              onClick={handleFinishUploading}
+            >
+              <span>
+                Finish &amp; enter prices ({draftItemsCount + (imageUrls.length > 0 ? 1 : 0)})
+              </span>
+              <ArrowRight size={15} strokeWidth={1.5} />
+            </button>
           </div>
 
           {/* Live Compact Background Queue Strip */}

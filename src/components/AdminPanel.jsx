@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Layers,
   Lock,
   LogOut,
   Package,
@@ -312,7 +313,7 @@ export function AdminPanel() {
   const [verifRemarks, setVerifRemarks] = useState({});
   const [clientSearch, setClientSearch] = useState('');
   const [catalogFilterJump, setCatalogFilterJump] = useState('all');
-  const [autoOpenCreateProduct, setAutoOpenCreateProduct] = useState(false);
+  const [catalogActionMode, setCatalogActionMode] = useState(null); // null | 'create' | 'batch'
   const [copiedKey, setCopiedKey] = useState('');
   const [proofLightbox, setProofLightbox] = useState(null); // { url, title, subtitle }
 
@@ -1122,7 +1123,7 @@ export function AdminPanel() {
                 type="button"
                 className={`adm-tab-btn ${activeTab === tab.id ? 'is-active' : ''}`}
                 onClick={() => {
-                  setAutoOpenCreateProduct(false);
+                  setCatalogActionMode(null);
                   setActiveTab(tab.id);
                 }}
               >
@@ -1185,7 +1186,7 @@ export function AdminPanel() {
                     type="button"
                     className="adm-attention-card is-danger"
                     onClick={() => {
-                      setAutoOpenCreateProduct(false);
+                      setCatalogActionMode(null);
                       setCatalogFilterJump('low_stock');
                       setActiveTab('catalog');
                     }}
@@ -1208,7 +1209,19 @@ export function AdminPanel() {
                 className="adm-primary-btn"
                 onClick={() => {
                   setCatalogFilterJump('all');
-                  setAutoOpenCreateProduct(true);
+                  setCatalogActionMode('batch');
+                  setActiveTab('catalog');
+                }}
+              >
+                <Layers size={16} strokeWidth={1.5} />
+                <span>Quick batch upload</span>
+              </button>
+              <button
+                type="button"
+                className="adm-secondary-btn"
+                onClick={() => {
+                  setCatalogFilterJump('all');
+                  setCatalogActionMode('create');
                   setActiveTab('catalog');
                 }}
               >
@@ -1611,14 +1624,14 @@ export function AdminPanel() {
         {/* TAB 5: PRODUCTS & STOCK */}
         {activeTab === 'catalog' && (
           <AdminCatalogManager
-            key={`catalog-${catalogFilterJump}-${autoOpenCreateProduct ? 'new' : 'list'}`}
+            key={`catalog-${catalogFilterJump}-${catalogActionMode || 'list'}`}
             products={adminProducts}
             categories={categories}
             discordWebhooks={discordWebhooks}
             productViews={productViews}
             inventoryTransactions={inventoryTransactions}
             initialFilter={catalogFilterJump}
-            autoOpenCreate={autoOpenCreateProduct}
+            autoOpenMode={catalogActionMode}
             onUpdated={handleCatalogMutated}
             setFeedback={setFeedback}
           />

@@ -104,6 +104,7 @@ function ProductEditorForm({
   initialDraft,
   categories,
   discordWebhooks = [],
+  onSwitchToBatch,
   onCancel,
   onSaved,
   setFeedback,
@@ -520,10 +521,18 @@ function ProductEditorForm({
     <form className="adm-panel adm-product-editor" onSubmit={handleSubmit}>
       <div className="adm-panel-head">
         <h2>{isEditing ? `Edit product · ${initialDraft.name}` : 'Add new product'}</h2>
-        <button type="button" className="adm-secondary-btn" onClick={onCancel}>
-          <X size={16} strokeWidth={1.5} />
-          <span>Cancel</span>
-        </button>
+        <div className="adm-card-actions">
+          {!isEditing && typeof onSwitchToBatch === 'function' && (
+            <button type="button" className="adm-secondary-btn" onClick={onSwitchToBatch}>
+              <Layers size={15} strokeWidth={1.5} />
+              <span>Quick batch upload</span>
+            </button>
+          )}
+          <button type="button" className="adm-secondary-btn" onClick={onCancel}>
+            <X size={16} strokeWidth={1.5} />
+            <span>Cancel</span>
+          </button>
+        </div>
       </div>
 
       <div className="adm-product-form-grid">
@@ -1440,18 +1449,20 @@ export function AdminCatalogManager({
   inventoryTransactions = [],
   initialFilter = 'all',
   autoOpenCreate = false,
+  autoOpenMode = null,
   onUpdated,
   setFeedback,
 }) {
+  const effectiveOpenMode = autoOpenMode || (autoOpenCreate ? 'create' : null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState(initialFilter);
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [editorDraft, setEditorDraft] = useState(() =>
-    autoOpenCreate ? createEmptyDraft(categories) : null
+    effectiveOpenMode === 'create' ? createEmptyDraft(categories) : null
   );
-  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(() => effectiveOpenMode === 'batch');
   const [batchQueue, setBatchQueue] = useState([]);
   const batchSummary = useMemo(() => summarizeBatchQueue(batchQueue), [batchQueue]);
   const aiInFlightRef = useRef(new Set());
@@ -1661,6 +1672,76 @@ export function AdminCatalogManager({
 
   return (
     <section className="adm-section" aria-label="Products and Inventory">
+      {/* Top Catalog Actions Bar */}
+      <div className="adm-quick-bar adm-catalog-top-actions">
+        <button
+          type="button"
+          className="adm-primary-btn"
+          onClick={() => {
+            setEditorDraft(null);
+            setBatchOpen((prev) => !prev);
+          }}
+        >
+          <Layers size={15} strokeWidth={1.5} />
+          <span>
+            {batchOpen
+              ? 'Hide batch queue'
+              : batchSummary.total - batchSummary.published > 0
+              ? `Quick batch upload (${batchSummary.total - batchSummary.published} queued)`
+              : 'Quick batch upload'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="adm-secondary-btn"
+          onClick={() => {
+            setBatchOpen(false);
+            setEditorDraft(createEmptyDraft(categories));
+          }}
+        >
+          <Plus size={16} strokeWidth={1.5} />
+          <span>Add product</span>
+        </button>
+
+        <button type="button" className="adm-secondary-btn" onClick={handleExportInventoryCsv}>
+          <Download size={15} strokeWidth={1.5} />
+          <span>Export CSV</span>
+        </button>
+      </div>
+
+      {batchOpen && (
+        <QuickBatchUploader
+          categories={categories}
+          discordWebhooks={discordWebhooks}
+          queue={batchQueue}
+          setQueue={setBatchQueue}
+          onRetryAi={handleRetryBatchAi}
+          onCatalogUpdated={onUpdated}
+          onClose={() => setBatchOpen(false)}
+          setFeedback={setFeedback}
+        />
+      )}
+
+      {editorDraft && (
+        <ProductEditorForm
+          key={editorDraft.id || 'new'}
+          initialDraft={editorDraft}
+          categories={categories}
+          discordWebhooks={discordWebhooks}
+          onSwitchToBatch={() => {
+            setEditorDraft(null);
+            setBatchOpen(true);
+          }}
+          onCancel={() => setEditorDraft(null)}
+          onSaved={() => {
+            setEditorDraft(null);
+            onUpdated();
+          }}
+          setFeedback={setFeedback}
+        />
+      )}
+
       {/* Catalog & Inventory KPI Strip */}
       <div className="adm-kpi-grid">
         <article className="adm-kpi-card">
@@ -1757,41 +1838,6 @@ export function AdminCatalogManager({
           <option value="views_desc">Sort: Most viewed</option>
           <option value="updated_desc">Sort: Recently updated</option>
         </select>
-
-        <button type="button" className="adm-secondary-btn" onClick={handleExportInventoryCsv}>
-          <Download size={15} strokeWidth={1.5} />
-          <span>Export CSV</span>
-        </button>
-
-        <button
-          type="button"
-          className="adm-secondary-btn"
-          onClick={() => {
-            setEditorDraft(null);
-            setBatchOpen((prev) => !prev);
-          }}
-        >
-          <Layers size={15} strokeWidth={1.5} />
-          <span>
-            {batchOpen
-              ? 'Hide batch queue'
-              : batchSummary.total - batchSummary.published > 0
-              ? `Quick batch (${batchSummary.total - batchSummary.published} queued)`
-              : 'Quick batch upload'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="adm-primary-btn"
-          onClick={() => {
-            setBatchOpen(false);
-            setEditorDraft(createEmptyDraft(categories));
-          }}
-        >
-          <Plus size={16} strokeWidth={1.5} />
-          <span>Add product</span>
-        </button>
       </div>
 
       <div className="adm-toolbar">
@@ -1820,34 +1866,6 @@ export function AdminCatalogManager({
           Showing {filteredProducts.length} of {products.length} products
         </span>
       </div>
-
-      {batchOpen && (
-        <QuickBatchUploader
-          categories={categories}
-          discordWebhooks={discordWebhooks}
-          queue={batchQueue}
-          setQueue={setBatchQueue}
-          onRetryAi={handleRetryBatchAi}
-          onCatalogUpdated={onUpdated}
-          onClose={() => setBatchOpen(false)}
-          setFeedback={setFeedback}
-        />
-      )}
-
-      {editorDraft && (
-        <ProductEditorForm
-          key={editorDraft.id || 'new'}
-          initialDraft={editorDraft}
-          categories={categories}
-          discordWebhooks={discordWebhooks}
-          onCancel={() => setEditorDraft(null)}
-          onSaved={() => {
-            setEditorDraft(null);
-            onUpdated();
-          }}
-          setFeedback={setFeedback}
-        />
-      )}
 
       <div className="adm-stack">
         {filteredProducts.map((prod) => {
