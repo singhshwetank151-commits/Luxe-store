@@ -1,26 +1,60 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CircleUserRound,
   ShoppingBasket,
   Home,
   LayoutGrid,
+  Search,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { useAuth, useCart, useRouter } from '../context/storeHooks';
 import { ADMIN_ROUTE_PATH } from '../lib/adminRoute';
 import { withBase } from '../lib/basePath';
+import { SearchModal } from './SearchModal';
 
 export function Header() {
   const { route, navigate } = useRouter();
   const { cartCount } = useCart();
   const { isAuthenticated, user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchBtnRef = useRef(null);
 
   // Close mobile drawer whenever route changes (including browser back/forward)
   useEffect(() => {
     setMobileMenuOpen(false);
-  }, [route.view, route.productId]);
+    setSearchOpen(false);
+  }, [route.view, route.productId, route.categorySlug, route.searchQuery]);
+
+  const handleOpenSearch = useCallback(() => {
+    setMobileMenuOpen(false);
+    setSearchOpen(true);
+  }, []);
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (e) => {
+      if (route.view === 'admin') return;
+      const target = e.target;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        handleOpenSearch();
+      } else if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handleOpenSearch();
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [handleOpenSearch, route.view]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
@@ -132,6 +166,18 @@ export function Header() {
             </button>
           )}
           <button
+            ref={searchBtnRef}
+            type="button"
+            className={`header-auth-btn header-search-btn ${searchOpen ? 'is-active' : ''}`}
+            aria-label="Search catalog"
+            aria-expanded={searchOpen}
+            aria-controls="luxe-search-dialog"
+            onClick={handleOpenSearch}
+          >
+            <Search size={16} strokeWidth={1.5} />
+            <span className="header-search-label">Search</span>
+          </button>
+          <button
             type="button"
             className={`header-auth-btn header-desktop-only ${
               isAuthenticated
@@ -233,6 +279,15 @@ export function Header() {
 
               <button
                 type="button"
+                className="mobile-nav-item"
+                onClick={handleOpenSearch}
+              >
+                <Search size={16} strokeWidth={1.5} />
+                <span>Search</span>
+              </button>
+
+              <button
+                type="button"
                 className={`mobile-nav-item ${
                   route.view === 'cart' || route.view === 'checkout' ? 'is-active' : ''
                 }`}
@@ -275,6 +330,13 @@ export function Header() {
           </aside>
         </>
       )}
+
+      <SearchModal
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        initialQuery={route.searchQuery || ''}
+        returnFocusRef={searchBtnRef}
+      />
     </>
   );
 }

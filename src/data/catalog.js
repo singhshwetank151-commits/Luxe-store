@@ -1,5 +1,6 @@
 import { withBase } from '../lib/basePath.js';
 import { formatInr } from '../lib/currency.js';
+import { matchesProductSearch } from '../lib/search.js';
 
 export const STORE_WARRANTY_COPY = '2-year mechanical warranty';
 export const FALLBACK_WATCH_IMAGE = withBase('/products/watch-silver-skeleton.png');
@@ -309,13 +310,16 @@ export function extractBrandOptions(products = [], selectedCategory = 'All') {
 
 export function filterCatalogProducts(
   products = [],
-  { category = 'All', brand = 'All' } = {}
+  { category = 'All', brand = 'All', query = '' } = {}
 ) {
   return (Array.isArray(products) ? products : []).filter((p) => {
     if (category && category !== 'All' && String(p?.category || '').trim() !== category) {
       return false;
     }
     if (brand && brand !== 'All' && String(p?.brand || '').trim() !== brand) {
+      return false;
+    }
+    if (query && !matchesProductSearch(p, query)) {
       return false;
     }
     return true;

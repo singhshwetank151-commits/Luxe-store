@@ -82,7 +82,7 @@ function AppRoutes() {
     };
   }, []);
 
-  const routeKey = `${route.view}:${route.categorySlug || ''}:${route.productId || ''}`;
+  const routeKey = `${route.view}:${route.categorySlug || ''}:${route.productId || ''}:${route.searchQuery || ''}`;
 
   return (
     <>
@@ -103,7 +103,10 @@ function AppRoutes() {
         {route.view === 'categories' && <CategoriesPage />}
         {route.view === 'collection' && (
           <main>
-            <RunwayLookbook initialCategorySlug={route.categorySlug} />
+            <RunwayLookbook
+              initialCategorySlug={route.categorySlug}
+              initialSearchQuery={route.searchQuery || ''}
+            />
           </main>
         )}
         {route.view === 'product' && <ProductDetailPage productId={route.productId} />}
