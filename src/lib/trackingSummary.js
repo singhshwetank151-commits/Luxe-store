@@ -96,11 +96,26 @@ function countEstimatedSessions(timestamps) {
   return count;
 }
 
+export function formatLocationLabel(city = '', region = '', country = '') {
+  const c = String(city || '').trim();
+  const r = String(region || '').trim();
+  const co = String(country || '').trim();
+  if (c && r && r.toLowerCase() !== c.toLowerCase()) return `${c}, ${r}`;
+  if (c && co && co.toLowerCase() !== c.toLowerCase()) return `${c}, ${co}`;
+  if (c) return c;
+  if (r && co) return `${r}, ${co}`;
+  return r || co || '';
+}
+
 /**
  * Aggregates raw product_views rows into rich per-person profiles,
- * per-product engagement metrics, conversion funnel, and traffic breakdowns.
+ * per-product engagement metrics, conversion funnel, city breakdown, and traffic breakdowns.
  */
-export function aggregateProductViews(rows = [], clientsById = new Map()) {
+export function aggregateProductViews(
+  rows = [],
+  clientsById = new Map(),
+  cartsByKey = new Map()
+) {
   const list = Array.isArray(rows) ? rows : [];
   const peopleMap = new Map();
   const productMap = new Map();
@@ -125,6 +140,9 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
       (row.viewer_email ? row.viewer_email.split('@')[0] : getShortGuestLabel(row.visitor_id));
     const email = clientProfile?.email || row.viewer_email || '';
     const phone = clientProfile?.phone || '';
+    const rowCity = String(row.visitor_city || clientProfile?.city || '').trim();
+    const rowRegion = String(row.visitor_region || clientProfile?.state || '').trim();
+    const rowCountry = String(row.visitor_country || clientProfile?.country || '').trim();
     const dur = Math.max(0, Number(row.duration_seconds) || 0);
     const eventType = row.event_type || 'product_view';
     const ts = row.viewed_at || '';
@@ -164,6 +182,11 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
     // 1. Aggregate by person
     let person = peopleMap.get(personKey);
     if (!person) {
+      const linkedCart =
+        (row.user_id && cartsByKey.get(`u:${row.user_id}`)) ||
+        (row.visitor_id && cartsByKey.get(`v:${row.visitor_id}`)) ||
+        clientProfile?.activeCart ||
+        null;
       person = {
         key: personKey,
         userId: row.user_id || null,
@@ -172,6 +195,10 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
         name: displayName,
         email,
         phone,
+        city: rowCity,
+        region: rowRegion,
+        country: rowCountry,
+        activeCart: linkedCart,
         totalEvents: 0,
         totalProductViews: 0,
         totalDurationSeconds: 0,
@@ -207,6 +234,16 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
     }
     if (email && !person.email) person.email = email;
     if (phone && !person.phone) person.phone = phone;
+    if (rowCity && !person.city) person.city = rowCity;
+    if (rowRegion && !person.region) person.region = rowRegion;
+    if (rowCountry && !person.country) person.country = rowCountry;
+    if (!person.activeCart) {
+      person.activeCart =
+        (row.user_id && cartsByKey.get(`u:${row.user_id}`)) ||
+        (row.visitor_id && cartsByKey.get(`v:${row.visitor_id}`)) ||
+        clientProfile?.activeCart ||
+        null;
+    }
 
     person.totalEvents += 1;
     if (eventType === 'product_view' || eventType === 'lookbook_focus') {
@@ -240,6 +277,9 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
       if (row.screen_size) person.screenSize = row.screen_size;
       if (row.timezone_name) person.timezoneName = row.timezone_name;
       if (row.language_code) person.languageCode = row.language_code;
+      if (rowCity) person.city = rowCity;
+      if (rowRegion) person.region = rowRegion;
+      if (rowCountry) person.country = rowCountry;
     }
     if (entryRaw && entryRaw !== 'direct' && person.referrerHost === 'direct') {
       person.referrerHost = entryRaw;
@@ -264,6 +304,7 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
       deviceType: row.device_type || 'desktop',
       osName: row.os_name || '',
       browserName: row.browser_name || '',
+      city: rowCity,
       sourceLabel,
       metadata: meta,
       viewedAt: ts,
@@ -364,6 +405,8 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
         name: displayName,
         email,
         phone,
+        city: rowCity,
+        region: rowRegion,
         isIdentified,
         visitCount: 0,
         mediaInteractions: 0,
@@ -374,6 +417,7 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
       };
       prod.viewersMap.set(personKey, prodViewer);
     }
+    if (rowCity && !prodViewer.city) prodViewer.city = rowCity;
     if (eventType === 'product_view' || eventType === 'lookbook_focus') {
       prodViewer.visitCount += 1;
     } else if (eventType === 'media_interact') {
@@ -389,6 +433,7 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
 
   const sourceBuckets = new Map();
   const browserBuckets = new Map();
+  const cityBuckets = new Map();
   const deviceCounts = { mobile: 0, desktop: 0, tablet: 0 };
 
   const people = Array.from(peopleMap.values())
@@ -402,6 +447,7 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
         p.sessionIds.size > 0 ? p.sessionIds.size : countEstimatedSessions(p.timestamps);
       const filtersUsed = Array.from(p.filtersUsedSet);
       const pagesVisited = Array.from(p.pagesVisitedSet);
+      const locationLabel = formatLocationLabel(p.city, p.region, p.country);
 
       let intentScore = 0;
       const intentReasons = [];
@@ -413,9 +459,13 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
         intentScore += 35;
         intentReasons.push('Started checkout');
       }
-      if (p.addToCartCount > 0) {
+      if (p.addToCartCount > 0 || (p.activeCart?.itemCount || 0) > 0) {
         intentScore += 28;
-        intentReasons.push('Added to bag');
+        intentReasons.push(
+          (p.activeCart?.itemCount || 0) > 0
+            ? `${p.activeCart.itemCount} in bag`
+            : 'Added to bag'
+        );
       }
       if (p.supportClicks > 0) {
         intentScore += 15;
@@ -446,6 +496,7 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
         p.ordersSubmittedCount > 0 ||
         p.checkoutStartCount > 0 ||
         p.addToCartCount > 0 ||
+        (p.activeCart?.itemCount || 0) > 0 ||
         maxVisitsOnSingleProduct >= 2 ||
         p.totalDurationSeconds >= 45;
 
@@ -456,6 +507,11 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
 
       const browserLabel = [p.osName, p.browserName].filter(Boolean).join(' · ') || p.deviceType;
       browserBuckets.set(browserLabel, (browserBuckets.get(browserLabel) || 0) + 1);
+
+      if (p.city) {
+        const cityKey = p.city;
+        cityBuckets.set(cityKey, (cityBuckets.get(cityKey) || 0) + 1);
+      }
 
       if (p.deviceType === 'mobile') deviceCounts.mobile += 1;
       else if (p.deviceType === 'tablet') deviceCounts.tablet += 1;
@@ -469,6 +525,11 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
         name: p.name,
         email: p.email,
         phone: p.phone,
+        city: p.city || '',
+        region: p.region || '',
+        country: p.country || '',
+        locationLabel,
+        activeCart: p.activeCart || null,
         totalEvents: p.totalEvents,
         totalProductViews: p.totalProductViews,
         uniqueProductsCount: products.length,
@@ -556,6 +617,11 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
     .sort((a, b) => b.count - a.count)
     .slice(0, 8);
 
+  const topCities = Array.from(cityBuckets.entries())
+    .map(([label, visitors]) => ({ label, visitors }))
+    .sort((a, b) => b.visitors - a.visitors)
+    .slice(0, 8);
+
   return {
     summary: {
       totalEvents: list.length,
@@ -568,11 +634,12 @@ export function aggregateProductViews(rows = [], clientsById = new Map()) {
       totalMediaInteractions,
       totalSupportClicks,
       productViewerPeople: people.filter((p) => p.totalProductViews > 0).length,
-      addToBagPeople: people.filter((p) => p.addToCartCount > 0).length,
+      addToBagPeople: people.filter((p) => p.addToCartCount > 0 || (p.activeCart?.itemCount || 0) > 0).length,
       checkoutPeople: people.filter((p) => p.checkoutStartCount > 0).length,
       orderPeople: people.filter((p) => p.ordersSubmittedCount > 0).length,
       topSources,
       topBrowsers,
+      topCities,
       topDevices: deviceCounts,
       topFilters,
     },
@@ -606,10 +673,17 @@ export function buildTrackingCsv(people = []) {
     'Filters Used',
     'Pages Visited',
     'First Seen',
+    'City',
+    'Region',
+    'Country',
+    'Live Cart Items',
   ];
 
   const rows = [];
   for (const person of Array.isArray(people) ? people : []) {
+    const liveCartSummary = Array.isArray(person.activeCart?.items)
+      ? person.activeCart.items.map((ci) => `${ci.title} x${ci.quantity}`).join(' | ')
+      : '';
     const items =
       Array.isArray(person.products) && person.products.length > 0
         ? person.products
@@ -650,6 +724,10 @@ export function buildTrackingCsv(people = []) {
           (person.filtersUsed || []).join(' | '),
           (person.pagesVisited || []).join(' -> '),
           person.firstSeenAt || '',
+          person.city || '',
+          person.region || '',
+          person.country || '',
+          liveCartSummary,
         ]
           .map(csvEscapeCell)
           .join(',')

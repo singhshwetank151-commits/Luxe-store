@@ -6,11 +6,14 @@ export { parseUserAgentDetails };
 const VISITOR_STORAGE_KEY = 'luxe_visitor_id_v1';
 const SESSION_STORAGE_KEY = 'luxe_session_id_v1';
 const ATTRIBUTION_STORAGE_KEY = 'luxe_attribution_v1';
+const GEO_STORAGE_KEY = 'luxe_geo_v1';
 const DEDUPE_WINDOW_MS = 10000;
 
 let memoryVisitorId = '';
 let memorySessionId = '';
 let memoryAttribution = null;
+let memoryGeo = null;
+let pendingGeoPromise = null;
 let isAdminSession = false;
 const recentEventMap = new Map();
 let linkedUserId = '';
@@ -202,6 +205,66 @@ function sanitizeMetadata(meta) {
   return clean;
 }
 
+async function resolveVisitorGeo() {
+  if (memoryGeo) return memoryGeo;
+
+  try {
+    const raw = window.sessionStorage.getItem(GEO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && ('city' in parsed || 'country' in parsed)) {
+        memoryGeo = {
+          city: sanitizeTrackingToken(parsed.city, 80),
+          region: sanitizeTrackingToken(parsed.region, 80),
+          country: sanitizeTrackingToken(parsed.country, 80),
+        };
+        return memoryGeo;
+      }
+    }
+  } catch {
+    // Ignore restricted sessionStorage
+  }
+
+  if (!isSupabaseConfigured || !supabase || isAdminSession) {
+    return { city: '', region: '', country: '' };
+  }
+
+  if (!pendingGeoPromise) {
+    pendingGeoPromise = (async () => {
+      try {
+        const timeout = new Promise((resolve) =>
+          window.setTimeout(() => resolve({ data: null }), 2600)
+        );
+        const { data } = await Promise.race([
+          supabase.functions.invoke('visitor-geo'),
+          timeout,
+        ]);
+        const resolved = {
+          city: sanitizeTrackingToken(data?.city, 80),
+          region: sanitizeTrackingToken(data?.region, 80),
+          country: sanitizeTrackingToken(data?.country, 80),
+        };
+        memoryGeo = resolved;
+        if (resolved.city || resolved.country) {
+          try {
+            window.sessionStorage.setItem(GEO_STORAGE_KEY, JSON.stringify(resolved));
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        return resolved;
+      } catch {
+        memoryGeo = { city: '', region: '', country: '' };
+        return memoryGeo;
+      } finally {
+        pendingGeoPromise = null;
+      }
+    })();
+  }
+
+  return pendingGeoPromise;
+}
+
 async function sendTrackingRpc({
   targetId,
   slug,
@@ -226,6 +289,7 @@ async function sendTrackingRpc({
   const env = detectEnvironment();
   const attr = getSessionAttribution();
   const currentReferrer = getSafeReferrerHost();
+  const geo = await resolveVisitorGeo();
 
   try {
     const { data, error } = await supabase.rpc('record_product_view', {
@@ -249,11 +313,41 @@ async function sendTrackingRpc({
       p_utm_campaign: attr.utmCampaign || null,
       p_entry_referrer: attr.entryReferrer || currentReferrer,
       p_metadata: sanitizeMetadata(metadata),
+      p_city: geo.city || null,
+      p_region: geo.region || null,
+      p_country: geo.country || null,
     });
     if (error) return null;
     return typeof data === 'string' ? data : null;
   } catch {
     return null;
+  }
+}
+
+export async function syncShopperCartToServer(cartItems = []) {
+  if (!isSupabaseConfigured || !supabase || isAdminSession) return;
+  const visitorId = getOrCreateVisitorId();
+  const geo = await resolveVisitorGeo();
+  const payload = (Array.isArray(cartItems) ? cartItems : []).slice(0, 25).map((item) => ({
+    productId: String(item.productId || '').slice(0, 64),
+    variantId: String(item.variantId || '').slice(0, 60),
+    variantLabel: String(item.variantLabel || '').slice(0, 60),
+    title: String(item.title || 'Product').slice(0, 120),
+    price: Number(item.price) || 0,
+    image: String(item.image || '').slice(0, 400),
+    quantity: Math.max(1, Math.min(50, Number(item.quantity) || 1)),
+  }));
+
+  try {
+    await supabase.rpc('sync_shopper_cart', {
+      p_visitor_id: visitorId,
+      p_items: payload,
+      p_city: geo.city || null,
+      p_region: geo.region || null,
+      p_country: geo.country || null,
+    });
+  } catch {
+    // Non-fatal cart sync
   }
 }
 

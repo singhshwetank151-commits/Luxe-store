@@ -15,6 +15,7 @@ import {
   Headphones,
   Layers,
   Mail,
+  MapPin,
   MessageCircle,
   Monitor,
   Search,
@@ -141,15 +142,28 @@ function DeviceIcon({ device }) {
   return <Monitor size={13} strokeWidth={1.5} />;
 }
 
+function getPersonInitials(name = '') {
+  const clean = String(name || '').trim();
+  if (!clean) return 'GU';
+  if (clean.startsWith('Guest #')) return clean.slice(7, 9) || 'GU';
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
+
 export function AdminTrackingPanel({
   views,
   clients,
+  visitorCarts = [],
   setupRequired = false,
   setFeedback,
 }) {
   const [subView, setSubView] = useState('people'); // 'people' | 'products' | 'feed'
   const [range, setRange] = useState('30d');
   const [search, setSearch] = useState('');
+  const [cityFilter, setCityFilter] = useState('all');
   const [onlyHotLeads, setOnlyHotLeads] = useState(false);
   const [onlyAddedToBag, setOnlyAddedToBag] = useState(false);
   const [onlySignedIn, setOnlySignedIn] = useState(false);
@@ -166,6 +180,25 @@ export function AdminTrackingPanel({
     return map;
   }, [clients]);
 
+  const cartsByKey = useMemo(() => {
+    const map = new Map();
+    for (const vc of visitorCarts || []) {
+      if (!vc) continue;
+      const count = Number(vc.itemCount ?? vc.item_count ?? 0);
+      if (count <= 0) continue;
+      const uid = vc.userId || vc.user_id;
+      const vid = vc.visitorId || vc.visitor_id;
+      const normalized = {
+        ...vc,
+        itemCount: count,
+        updatedAt: vc.updatedAt || vc.updated_at || '',
+      };
+      if (uid) map.set(`u:${uid}`, normalized);
+      if (vid) map.set(`v:${vid}`, normalized);
+    }
+    return map;
+  }, [visitorCarts]);
+
   const rangedViews = useMemo(() => {
     const selected = RANGE_OPTIONS.find((r) => r.id === range);
     if (!selected?.ms) return views;
@@ -174,23 +207,37 @@ export function AdminTrackingPanel({
   }, [views, range]);
 
   const { summary, people, products } = useMemo(
-    () => aggregateProductViews(rangedViews, clientsById),
-    [rangedViews, clientsById]
+    () => aggregateProductViews(rangedViews, clientsById, cartsByKey),
+    [rangedViews, clientsById, cartsByKey]
   );
+
+  const cityOptions = useMemo(() => {
+    const set = new Set();
+    for (const p of people) {
+      if (p.city) set.add(p.city);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [people]);
 
   const filteredPeople = useMemo(() => {
     const q = search.trim().toLowerCase();
     return people.filter((p) => {
       if (onlyHotLeads && !p.isHotLead) return false;
-      if (onlyAddedToBag && p.addToCartCount <= 0) return false;
+      if (onlyAddedToBag && p.addToCartCount <= 0 && (p.activeCart?.itemCount || 0) <= 0) {
+        return false;
+      }
       if (onlySignedIn && !p.isIdentified) return false;
+      if (cityFilter !== 'all' && p.city !== cityFilter) return false;
       if (!q) return true;
       const productText = p.products.map((item) => item.title).join(' ');
+      const cartText = Array.isArray(p.activeCart?.items)
+        ? p.activeCart.items.map((ci) => ci.title).join(' ')
+        : '';
       const filterText = (p.filtersUsed || []).join(' ');
-      const hay = `${p.name} ${p.email} ${p.phone} ${p.visitorId} ${p.sourceLabel} ${p.osName} ${p.browserName} ${productText} ${filterText}`.toLowerCase();
+      const hay = `${p.name} ${p.email} ${p.phone} ${p.city} ${p.region} ${p.country} ${p.visitorId} ${p.sourceLabel} ${p.osName} ${p.browserName} ${productText} ${cartText} ${filterText}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [people, search, onlyHotLeads, onlyAddedToBag, onlySignedIn]);
+  }, [people, search, cityFilter, onlyHotLeads, onlyAddedToBag, onlySignedIn]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -217,7 +264,7 @@ export function AdminTrackingPanel({
         return false;
       }
       if (!q) return true;
-      const hay = `${row.viewer_name || ''} ${row.viewer_email || ''} ${row.visitor_id || ''} ${
+      const hay = `${row.viewer_name || ''} ${row.viewer_email || ''} ${row.visitor_city || ''} ${row.visitor_region || ''} ${row.visitor_id || ''} ${
         row.product_title || ''
       } ${row.event_type || ''} ${row.browser_name || ''} ${row.os_name || ''} ${
         row.entry_referrer || row.referrer_host || ''
@@ -351,6 +398,38 @@ export function AdminTrackingPanel({
 
         <article className="adm-insight-card">
           <div className="adm-insight-head">
+            <MapPin size={14} strokeWidth={1.6} />
+            <h3>Top Cities</h3>
+          </div>
+          {summary.topCities && summary.topCities.length > 0 ? (
+            <div className="adm-funnel-list">
+              {summary.topCities.slice(0, 5).map((c) => {
+                const maxCityVisitors = Math.max(1, summary.topCities[0].visitors);
+                const pct = Math.min(100, Math.round((c.visitors / maxCityVisitors) * 100));
+                return (
+                  <div key={c.label} className="adm-funnel-row">
+                    <div className="adm-funnel-meta">
+                      <span>{c.label}</span>
+                      <strong>
+                        {c.visitors} {c.visitors === 1 ? 'visitor' : 'visitors'}
+                      </strong>
+                    </div>
+                    <div className="adm-funnel-track" aria-hidden="true">
+                      <div className="adm-funnel-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="adm-muted-note">
+              Visitor cities will appear automatically as shoppers browse from new sessions.
+            </p>
+          )}
+        </article>
+
+        <article className="adm-insight-card">
+          <div className="adm-insight-head">
             <Globe size={14} strokeWidth={1.6} />
             <h3>Sources &amp; Browsers</h3>
           </div>
@@ -381,26 +460,18 @@ export function AdminTrackingPanel({
               ))}
             </div>
           </div>
-        </article>
-
-        <article className="adm-insight-card">
-          <div className="adm-insight-head">
-            <Filter size={14} strokeWidth={1.6} />
-            <h3>Top Shopper Filters</h3>
-          </div>
-          <div className="adm-chip-cloud">
-            {summary.topFilters.length > 0 ? (
-              summary.topFilters.map((f) => (
-                <span key={f.label} className="adm-pill adm-pill-confirmed">
-                  {f.label} · {f.count}
-                </span>
-              ))
-            ) : (
-              <span className="adm-muted-note">
-                Category and brand selections made by shoppers will appear here.
-              </span>
-            )}
-          </div>
+          {summary.topFilters.length > 0 && (
+            <div className="adm-insight-sub">
+              <span className="adm-insight-label">Top filters</span>
+              <div className="adm-chip-cloud">
+                {summary.topFilters.slice(0, 4).map((f) => (
+                  <span key={f.label} className="adm-pill adm-pill-confirmed">
+                    {f.label} · {f.count}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </article>
       </div>
 
@@ -455,7 +526,7 @@ export function AdminTrackingPanel({
           <input
             type="search"
             className="adm-search"
-            placeholder="Search person, email, phone, source, browser, or product..."
+            placeholder="Search person, city, email, phone, source, browser, or product..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -463,6 +534,21 @@ export function AdminTrackingPanel({
 
         {subView === 'people' && (
           <>
+            {cityOptions.length > 0 && (
+              <select
+                className="adm-select"
+                aria-label="Filter visitors by city"
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value)}
+              >
+                <option value="all">All cities ({cityOptions.length})</option>
+                {cityOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               className={`adm-filter-pill adm-pill-with-icon ${onlyHotLeads ? 'is-active' : ''}`}
@@ -532,101 +618,126 @@ export function AdminTrackingPanel({
               person.screenSize,
             ].filter(Boolean);
 
+            const activeCartItems = Array.isArray(person.activeCart?.items)
+              ? person.activeCart.items
+              : [];
+
             return (
-              <article key={person.key} className="adm-list-card">
+              <article
+                key={person.key}
+                className={`adm-list-card adm-dossier-card ${
+                  person.isHotLead ? 'is-hot-lead' : ''
+                }`}
+              >
                 <div className="adm-list-card-top">
-                  <div>
-                    <div className="adm-row-title adm-person-title">
-                      <span>{person.name}</span>
-                      <span
-                        className={`adm-pill ${
-                          person.isHotLead
-                            ? 'adm-pill-hot'
-                            : person.intentTier === 'Warm'
-                              ? 'adm-pill-pending'
-                              : ''
-                        }`}
-                      >
-                        {person.isHotLead && <Flame size={11} strokeWidth={1.75} />}
-                        {person.intentTier} · {person.intentScore}/100
-                      </span>
-                      <span
-                        className={`adm-pill ${
-                          person.isIdentified ? 'adm-pill-confirmed' : ''
-                        }`}
-                      >
-                        {person.isIdentified ? 'Signed-in client' : 'Guest visitor'}
-                      </span>
-                      <span className="adm-pill">
-                        {person.sessionsCount}{' '}
-                        {person.sessionsCount === 1 ? 'session' : 'sessions'}
-                      </span>
+                  <div className="adm-dossier-head-left">
+                    <div
+                      className={`adm-avatar-badge ${
+                        person.isIdentified ? 'is-client' : 'is-guest'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {getPersonInitials(person.name)}
                     </div>
-
-                    <div className="adm-row-meta adm-meta-inline">
-                      {contactLine ? <span>{contactLine} · </span> : null}
-                      <span>
-                        {person.totalProductViews}{' '}
-                        {person.totalProductViews === 1 ? 'product view' : 'product views'} across{' '}
-                        {person.uniqueProductsCount}{' '}
-                        {person.uniqueProductsCount === 1 ? 'item' : 'items'}
-                      </span>
-                      <span>· {formatDurationCompact(person.totalDurationSeconds)} active dwell</span>
-                      <span className="adm-device-tag">
-                        · <DeviceIcon device={person.deviceType} /> {envParts.join(' · ')}
-                      </span>
-                      <span>
-                        · Source: {person.sourceLabel}
-                        {person.referrerHost &&
-                        person.referrerHost !== 'direct' &&
-                        person.referrerHost.toLowerCase() !== person.sourceLabel.toLowerCase()
-                          ? ` (${person.referrerHost})`
-                          : ''}
-                      </span>
-                      {person.utmSummary && <span>· UTM: {person.utmSummary}</span>}
-                      {person.timezoneName && (
-                        <span>
-                          · {person.timezoneName}
-                          {person.languageCode ? ` (${person.languageCode})` : ''}
+                    <div className="adm-dossier-head-body">
+                      <div className="adm-row-title adm-person-title">
+                        <span>{person.name}</span>
+                        {person.locationLabel && (
+                          <span className="adm-pill adm-pill-city">
+                            <MapPin size={11} strokeWidth={1.6} />
+                            {person.locationLabel}
+                          </span>
+                        )}
+                        <span
+                          className={`adm-pill ${
+                            person.isHotLead
+                              ? 'adm-pill-hot'
+                              : person.intentTier === 'Warm'
+                                ? 'adm-pill-pending'
+                                : ''
+                          }`}
+                        >
+                          {person.isHotLead && <Flame size={11} strokeWidth={1.75} />}
+                          {person.intentTier} · {person.intentScore}/100
                         </span>
-                      )}
-                      <span>
-                        · First {formatTimeAgo(person.firstSeenAt)} · Last{' '}
-                        {formatTimeAgo(person.lastSeenAt)}
-                      </span>
-                    </div>
-
-                    {/* Journey Path, Intent Signals & Filters */}
-                    {(person.pagesVisited.length > 0 ||
-                      person.intentReasons.length > 0 ||
-                      person.filtersUsed.length > 0) && (
-                      <div className="adm-journey-strip">
-                        {person.pagesVisited.length > 0 && (
-                          <span className="adm-journey-chip">
-                            <Compass size={11} strokeWidth={1.6} />
-                            Pages: {person.pagesVisited.join(' → ')}
-                          </span>
-                        )}
-                        {person.filtersUsed.length > 0 && (
-                          <span className="adm-journey-chip">
-                            <Filter size={11} strokeWidth={1.6} />
-                            Filters: {person.filtersUsed.join(', ')}
-                          </span>
-                        )}
-                        {person.intentReasons.length > 0 && (
-                          <span className="adm-journey-chip">
-                            <Layers size={11} strokeWidth={1.6} />
-                            Signals: {person.intentReasons.join(' · ')}
-                          </span>
-                        )}
-                        {person.supportClicks > 0 && (
-                          <span className="adm-journey-chip">
-                            <Headphones size={11} strokeWidth={1.6} />
-                            Support tapped ({person.supportClicks})
-                          </span>
-                        )}
+                        <span
+                          className={`adm-pill ${
+                            person.isIdentified ? 'adm-pill-confirmed' : ''
+                          }`}
+                        >
+                          {person.isIdentified ? 'Signed-in client' : 'Guest visitor'}
+                        </span>
+                        <span className="adm-pill">
+                          {person.sessionsCount}{' '}
+                          {person.sessionsCount === 1 ? 'session' : 'sessions'}
+                        </span>
                       </div>
-                    )}
+
+                      <div className="adm-row-meta adm-meta-inline">
+                        {contactLine ? <span>{contactLine} · </span> : null}
+                        <span>
+                          {person.totalProductViews}{' '}
+                          {person.totalProductViews === 1 ? 'product view' : 'product views'} across{' '}
+                          {person.uniqueProductsCount}{' '}
+                          {person.uniqueProductsCount === 1 ? 'item' : 'items'}
+                        </span>
+                        <span>· {formatDurationCompact(person.totalDurationSeconds)} active dwell</span>
+                        <span className="adm-device-tag">
+                          · <DeviceIcon device={person.deviceType} /> {envParts.join(' · ')}
+                        </span>
+                        <span>
+                          · Source: {person.sourceLabel}
+                          {person.referrerHost &&
+                          person.referrerHost !== 'direct' &&
+                          person.referrerHost.toLowerCase() !== person.sourceLabel.toLowerCase()
+                            ? ` (${person.referrerHost})`
+                            : ''}
+                        </span>
+                        {person.utmSummary && <span>· UTM: {person.utmSummary}</span>}
+                        {person.timezoneName && (
+                          <span>
+                            · {person.timezoneName}
+                            {person.languageCode ? ` (${person.languageCode})` : ''}
+                          </span>
+                        )}
+                        <span>
+                          · First {formatTimeAgo(person.firstSeenAt)} · Last{' '}
+                          {formatTimeAgo(person.lastSeenAt)}
+                        </span>
+                      </div>
+
+                      {/* Journey Path, Intent Signals & Filters */}
+                      {(person.pagesVisited.length > 0 ||
+                        person.intentReasons.length > 0 ||
+                        person.filtersUsed.length > 0) && (
+                        <div className="adm-journey-strip">
+                          {person.pagesVisited.length > 0 && (
+                            <span className="adm-journey-chip">
+                              <Compass size={11} strokeWidth={1.6} />
+                              Pages: {person.pagesVisited.join(' → ')}
+                            </span>
+                          )}
+                          {person.filtersUsed.length > 0 && (
+                            <span className="adm-journey-chip">
+                              <Filter size={11} strokeWidth={1.6} />
+                              Filters: {person.filtersUsed.join(', ')}
+                            </span>
+                          )}
+                          {person.intentReasons.length > 0 && (
+                            <span className="adm-journey-chip">
+                              <Layers size={11} strokeWidth={1.6} />
+                              Signals: {person.intentReasons.join(' · ')}
+                            </span>
+                          )}
+                          {person.supportClicks > 0 && (
+                            <span className="adm-journey-chip">
+                              <Headphones size={11} strokeWidth={1.6} />
+                              Support tapped ({person.supportClicks})
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="adm-contact-actions">
@@ -685,6 +796,35 @@ export function AdminTrackingPanel({
                     </button>
                   </div>
                 </div>
+
+                {/* Live Shopping Bag Items (for this person) */}
+                {activeCartItems.length > 0 && (
+                  <div className="adm-live-cart-box">
+                    <div className="adm-live-cart-head">
+                      <span>
+                        <ShoppingBag size={13} strokeWidth={1.6} />
+                        Currently in bag ({person.activeCart.itemCount}{' '}
+                        {person.activeCart.itemCount === 1 ? 'item' : 'items'} ·{' '}
+                        {formatInr(person.activeCart.subtotal)})
+                      </span>
+                      <small>Updated {formatTimeAgo(person.activeCart.updatedAt)}</small>
+                    </div>
+                    <div className="adm-live-cart-items">
+                      {activeCartItems.map((ci, idx) => (
+                        <div key={`${ci.productId}-${idx}`} className="adm-live-cart-chip">
+                          {ci.image && <img src={ci.image} alt="" />}
+                          <div>
+                            <strong>{ci.title}</strong>
+                            <small>
+                              Qty {ci.quantity} · {formatInr(ci.price)}
+                              {ci.variantLabel ? ` · ${ci.variantLabel}` : ''}
+                            </small>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Exact Products This Person Saw + Visit Counts */}
                 {person.products.length > 0 && (
@@ -843,6 +983,7 @@ export function AdminTrackingPanel({
                           <div className="adm-viewed-name">
                             <strong>{v.name}</strong>
                             <small>
+                              {v.city ? `${v.city} · ` : ''}
                               {v.email || 'Guest visitor'}
                               {v.phone ? ` · ${v.phone}` : ''}
                               {v.mediaInteractions > 0
@@ -935,6 +1076,9 @@ export function AdminTrackingPanel({
                       {row.product_title}
                     </strong>
                     <small>
+                      {row.visitor_city
+                        ? `${row.visitor_city}${row.visitor_region ? `, ${row.visitor_region}` : ''} · `
+                        : ''}
                       {clientProfile?.email || row.viewer_email || 'Anonymous session'}
                       {row.duration_seconds > 0
                         ? ` · ${formatDurationCompact(row.duration_seconds)} dwell`

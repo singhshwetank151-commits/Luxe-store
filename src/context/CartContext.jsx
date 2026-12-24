@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getDefaultVariant, getProductById } from '../data/catalog';
-import { trackProductEvent } from '../lib/analytics';
+import { syncShopperCartToServer, trackProductEvent } from '../lib/analytics';
 import { CartContext, useAuth, useCatalog } from './storeHooks';
 import {
   calculateAuthoritativeCartTotals,
@@ -39,6 +39,7 @@ function ScopedCartProvider({ storageKey, children }) {
   const [items, setItems] = useState(() => loadStoredCart(storageKey));
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [drawerView, setDrawerView] = useState('cart');
+  const hasMutatedCartRef = useRef(false);
 
   useEffect(() => {
     if (catalogLoading) return;
@@ -106,6 +107,7 @@ function ScopedCartProvider({ storageKey, children }) {
         return { ok: false, error: limitError };
       }
 
+      hasMutatedCartRef.current = true;
       trackProductEvent(product, 'add_to_cart');
       return { ok: true };
     } catch (err) {
@@ -115,6 +117,7 @@ function ScopedCartProvider({ storageKey, children }) {
 
   const updateQuantity = useCallback((productId, variantId, delta) => {
     if (!Number.isInteger(delta) || delta === 0) return;
+    hasMutatedCartRef.current = true;
 
     setItems((prev) =>
       prev
@@ -128,12 +131,16 @@ function ScopedCartProvider({ storageKey, children }) {
   }, []);
 
   const removeFromCart = useCallback((productId, variantId) => {
+    hasMutatedCartRef.current = true;
     setItems((prev) =>
       prev.filter((entry) => !(entry.productId === productId && entry.variantId === variantId))
     );
   }, []);
 
-  const clearCart = useCallback(() => setItems([]), []);
+  const clearCart = useCallback(() => {
+    hasMutatedCartRef.current = true;
+    setItems([]);
+  }, []);
 
   const authoritativeTotals = useMemo(() => {
     if (items.length === 0) {
@@ -164,6 +171,17 @@ function ScopedCartProvider({ storageKey, children }) {
 
   const cartCount = authoritativeTotals.itemCount;
   const subtotal = authoritativeTotals.subtotal;
+
+  useEffect(() => {
+    if (catalogLoading) return undefined;
+    if (authoritativeTotals.items.length === 0 && !hasMutatedCartRef.current) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      syncShopperCartToServer(authoritativeTotals.items);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [authoritativeTotals.items, catalogLoading]);
 
   const openCart = useCallback(() => {
     setDrawerView('cart');

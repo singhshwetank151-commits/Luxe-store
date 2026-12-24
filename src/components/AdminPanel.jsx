@@ -42,8 +42,10 @@ import {
   withNetworkGuard,
 } from '../lib/security';
 import { AdminCatalogManager } from './admin/AdminCatalogManager';
+import { AdminClientsPanel } from './admin/AdminClientsPanel';
 import { AdminStoreSettings } from './admin/AdminStoreSettings';
 import { AdminTrackingPanel } from './admin/AdminTrackingPanel';
+import { mergeCartRecords } from '../lib/clientDossiers';
 import { PageLoader } from './PageLoader';
 import { AdminSkeleton } from './PageSkeleton';
 import './AdminPanel.css';
@@ -83,7 +85,7 @@ const TABS = [
   { id: 'tracking', label: 'Tracking', icon: Eye },
   { id: 'catalog', label: 'Products & Stock', icon: Package },
   { id: 'settings', label: 'Store & Webhooks', icon: Settings },
-  { id: 'audit', label: 'Clients & Audit', icon: Users },
+  { id: 'audit', label: 'Clients & Carts', icon: Users },
 ];
 
 function formatDate(iso) {
@@ -311,7 +313,6 @@ export function AdminPanel() {
   const [verifFilter, setVerifFilter] = useState('all');
   const [verifSearch, setVerifSearch] = useState('');
   const [verifRemarks, setVerifRemarks] = useState({});
-  const [clientSearch, setClientSearch] = useState('');
   const [catalogFilterJump, setCatalogFilterJump] = useState('all');
   const [catalogActionMode, setCatalogActionMode] = useState(null); // null | 'create' | 'batch'
   const [copiedKey, setCopiedKey] = useState('');
@@ -327,6 +328,9 @@ export function AdminPanel() {
   const [discordWebhooks, setDiscordWebhooks] = useState([]);
   const [storeSettings, setStoreSettings] = useState(null);
   const [clients, setClients] = useState([]);
+  const [clientAddresses, setClientAddresses] = useState([]);
+  const [visitorCartRows, setVisitorCartRows] = useState([]);
+  const [dbCartRows, setDbCartRows] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [productViews, setProductViews] = useState([]);
   const [trackingSetupNeeded, setTrackingSetupNeeded] = useState(false);
@@ -493,6 +497,9 @@ export function AdminPanel() {
           viewsRes,
           webhooksRes,
           invTxRes,
+          addressesRes,
+          visitorCartsRes,
+          cartsRes,
         ] = await withNetworkGuard(
           Promise.all([
             supabase.rpc('admin_get_dashboard_analytics'),
@@ -530,7 +537,7 @@ export function AdminPanel() {
               .from('profiles')
               .select('id, full_name, email, phone, is_restricted, restriction_reason, created_at')
               .order('created_at', { ascending: false })
-              .limit(80),
+              .limit(200),
             supabase.from('user_roles').select('user_id, role'),
             supabase
               .from('admin_audit_logs')
@@ -540,7 +547,7 @@ export function AdminPanel() {
             supabase
               .from('product_views')
               .select(
-                'id, visitor_id, session_id, user_id, viewer_name, viewer_email, product_id, product_slug, product_title, product_price, event_type, duration_seconds, device_type, os_name, browser_name, screen_size, timezone_name, language_code, utm_source, utm_medium, utm_campaign, referrer_host, entry_referrer, page_path, metadata, viewed_at'
+                'id, visitor_id, session_id, user_id, viewer_name, viewer_email, visitor_city, visitor_region, visitor_country, product_id, product_slug, product_title, product_price, event_type, duration_seconds, device_type, os_name, browser_name, screen_size, timezone_name, language_code, utm_source, utm_medium, utm_campaign, referrer_host, entry_referrer, page_path, metadata, viewed_at'
               )
               .order('viewed_at', { ascending: false })
               .limit(1000),
@@ -554,6 +561,25 @@ export function AdminPanel() {
               )
               .order('created_at', { ascending: false })
               .limit(1000),
+            supabase
+              .from('addresses')
+              .select(
+                'id, user_id, label, full_name, phone, house_building, street, landmark, city, state, pin_code, country, is_default, updated_at'
+              )
+              .order('is_default', { ascending: false })
+              .limit(300),
+            supabase
+              .from('visitor_carts')
+              .select(
+                'visitor_id, user_id, items, item_count, subtotal, visitor_city, visitor_region, visitor_country, updated_at'
+              )
+              .order('updated_at', { ascending: false })
+              .limit(300),
+            supabase
+              .from('carts')
+              .select('id, user_id, updated_at, cart_items(id, product_id, quantity, updated_at)')
+              .order('updated_at', { ascending: false })
+              .limit(300),
           ]),
           15000
         );
@@ -583,6 +609,15 @@ export function AdminPanel() {
         }
         if (invTxRes && !invTxRes.error && Array.isArray(invTxRes.data)) {
           setInventoryTransactions(invTxRes.data);
+        }
+        if (addressesRes && !addressesRes.error && Array.isArray(addressesRes.data)) {
+          setClientAddresses(addressesRes.data);
+        }
+        if (visitorCartsRes && !visitorCartsRes.error && Array.isArray(visitorCartsRes.data)) {
+          setVisitorCartRows(visitorCartsRes.data);
+        }
+        if (cartsRes && !cartsRes.error && Array.isArray(cartsRes.data)) {
+          setDbCartRows(cartsRes.data);
         }
 
         if (viewsRes.error) {
@@ -690,14 +725,44 @@ export function AdminPanel() {
     });
   }, [verifications, verifFilter, verifSearch]);
 
-  const filteredClients = useMemo(() => {
-    const q = clientSearch.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter((c) => {
-      const hay = `${c.full_name || ''} ${c.email || ''} ${c.phone || ''} ${c.roles.join(' ')}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [clients, clientSearch]);
+  const adminProductsById = useMemo(() => {
+    const map = new Map();
+    for (const p of adminProducts || []) {
+      if (p?.id) map.set(p.id, p);
+    }
+    return map;
+  }, [adminProducts]);
+
+  const mergedCarts = useMemo(
+    () => mergeCartRecords(visitorCartRows, dbCartRows, adminProductsById),
+    [visitorCartRows, dbCartRows, adminProductsById]
+  );
+
+  const clientDefaultCityById = useMemo(() => {
+    const map = new Map();
+    for (const a of clientAddresses || []) {
+      if (!a?.user_id || !a?.city) continue;
+      if (!map.has(a.user_id) || a.is_default) {
+        map.set(a.user_id, { city: a.city, state: a.state || '', country: a.country || '' });
+      }
+    }
+    return map;
+  }, [clientAddresses]);
+
+  const enrichedClientsForTracking = useMemo(
+    () =>
+      clients.map((c) => {
+        const addr = clientDefaultCityById.get(c.id);
+        return {
+          ...c,
+          city: addr?.city || '',
+          state: addr?.state || '',
+          country: addr?.country || '',
+          activeCart: mergedCarts.cartsByUserId.get(c.id) || null,
+        };
+      }),
+    [clients, clientDefaultCityById, mergedCarts.cartsByUserId]
+  );
 
   const salesSeries = useMemo(() => {
     if (!analytics) return [];
@@ -1615,7 +1680,8 @@ export function AdminPanel() {
         {activeTab === 'tracking' && (
           <AdminTrackingPanel
             views={productViews}
-            clients={clients}
+            clients={enrichedClientsForTracking}
+            visitorCarts={mergedCarts.normalizedCarts}
             setupRequired={trackingSetupNeeded}
             setFeedback={setFeedback}
           />
@@ -1649,74 +1715,21 @@ export function AdminPanel() {
           />
         )}
 
-        {/* TAB 6: CLIENTS & AUDIT LOGS */}
+        {/* TAB 6: CLIENTS, CARTS & AUDIT LOGS */}
         {activeTab === 'audit' && (
-          <section className="adm-section" aria-label="Clients and Audit Logs">
-            <div className="adm-split-grid">
-              <div className="adm-panel">
-                <div className="adm-panel-head">
-                  <h2>Clients & roles ({filteredClients.length})</h2>
-                </div>
-                <div className="adm-toolbar">
-                  <div className="adm-search-wrap">
-                    <Search size={15} strokeWidth={1.5} />
-                    <input
-                      type="search"
-                      className="adm-search"
-                      placeholder="Filter by name, email, or phone..."
-                      value={clientSearch}
-                      onChange={(e) => setClientSearch(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="adm-compact-list">
-                  {filteredClients.map((client) => (
-                    <div key={client.id} className="adm-compact-row">
-                      <div>
-                        <strong>{client.full_name || 'Unnamed client'}</strong>
-                        <small>
-                          {client.email || 'No email'}
-                          {client.phone ? ` · ${client.phone}` : ''} · {client.roles.join(', ')}
-                          {client.is_restricted ? ' · RESTRICTED' : ''}
-                        </small>
-                      </div>
-                      <button
-                        type="button"
-                        className="adm-secondary-btn"
-                        disabled={client.id === user.id || busyActionKey === `client:${client.id}`}
-                        onClick={() => handleToggleUserRestriction(client)}
-                      >
-                        {client.is_restricted ? 'Restore' : 'Restrict'}
-                      </button>
-                    </div>
-                  ))}
-                  {filteredClients.length === 0 && (
-                    <p className="adm-empty">No matching clients found.</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="adm-panel">
-                <div className="adm-panel-head">
-                  <h2>Immutable audit log</h2>
-                </div>
-                <div className="adm-compact-list">
-                  {auditLogs.map((log) => (
-                    <div key={log.id} className="adm-compact-row">
-                      <div>
-                        <strong>{log.action}</strong>
-                        <small>
-                          {log.entity_type} {log.entity_id || ''}
-                        </small>
-                      </div>
-                      <span className="adm-tabular">{formatDate(log.created_at)}</span>
-                    </div>
-                  ))}
-                  {auditLogs.length === 0 && <p className="adm-empty">No audit events recorded.</p>}
-                </div>
-              </div>
-            </div>
-          </section>
+          <AdminClientsPanel
+            clients={clients}
+            addresses={clientAddresses}
+            orders={orders}
+            views={productViews}
+            cartsByUserId={mergedCarts.cartsByUserId}
+            guestActiveCarts={mergedCarts.guestActiveCarts}
+            auditLogs={auditLogs}
+            currentUserId={user.id}
+            busyActionKey={busyActionKey}
+            onToggleRestriction={handleToggleUserRestriction}
+            formatDate={formatDate}
+          />
         )}
           </>
         )}

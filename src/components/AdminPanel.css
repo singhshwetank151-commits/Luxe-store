@@ -2377,3 +2377,156 @@
     justify-content: center;
   }
 }
+
+/* Enhanced Visitor Tracking Dossiers & Client Live Cart UI */
+.adm-dossier-card {
+  position: relative;
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+
+.adm-dossier-card.is-hot-lead {
+  border-left: 3px solid var(--accent);
+}
+
+.adm-dossier-head-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.adm-avatar-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 240, 220, 0.2);
+}
+
+.adm-avatar-badge.is-client {
+  background-color: rgba(76, 195, 138, 0.14);
+  border-color: rgba(76, 195, 138, 0.42);
+  color: #bbf7d0;
+}
+
+.adm-avatar-badge.is-guest {
+  background-color: rgba(255, 240, 220, 0.08);
+  color: var(--text-primary);
+}
+
+.adm-dossier-head-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.adm-pill-city {
+  gap: 4px;
+  border-color: rgba(147, 197, 253, 0.45);
+  background-color: rgba(59, 130, 246, 0.14);
+  color: #dbeafe;
+}
+
+.adm-live-cart-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background-color: rgba(42, 4, 8, 0.65);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adm-live-cart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fef08a;
+}
+
+.adm-live-cart-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.adm-live-cart-head small {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.adm-live-cart-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.adm-live-cart-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background-color: rgba(118, 12, 21, 0.55);
+  border: 1px solid rgba(255, 240, 220, 0.12);
+  min-width: 0;
+}
+
+.adm-live-cart-chip img {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 240, 220, 0.14);
+}
+
+.adm-live-cart-chip div {
+  min-width: 0;
+  flex: 1;
+}
+
+.adm-live-cart-chip strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-live-cart-chip small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-client-empty-bag {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 767px) {
+  .adm-dossier-head-left {
+    width: 100%;
+  }
+
+  .adm-live-cart-items {
+    grid-template-columns: 1fr;
+  }
+}
