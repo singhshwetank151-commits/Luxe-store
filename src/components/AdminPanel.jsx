@@ -200,6 +200,7 @@ function OrderLifecycleEditor({ order, onUpdated, setFeedback }) {
             { st: 'confirmed', label: 'Confirm' },
             { st: 'processing', label: 'Packing' },
             { st: 'shipped', label: 'Mark shipped' },
+            { st: 'out_for_delivery', label: 'Out for delivery' },
             { st: 'delivered', label: 'Mark delivered' },
           ]
             .filter((item) => item.st !== order.delivery_status)
@@ -260,10 +261,10 @@ function OrderLifecycleEditor({ order, onUpdated, setFeedback }) {
           />
         </label>
         <label className="adm-field adm-full-span">
-          <span>Internal / audit note</span>
+          <span>Status note (shown in customer My Orders tracking timeline)</span>
           <input
             type="text"
-            placeholder="Reason or dispatch reference"
+            placeholder="Dispatch update, hub arrival, or status note..."
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />

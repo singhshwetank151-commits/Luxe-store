@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, Edit3, Check, ArrowLeft, UserCheck, ExternalLink, ShoppingBag, Trash2 } from 'lucide-react';
+import { LogOut, Edit3, Check, ArrowLeft, UserCheck, ExternalLink, Package, ShoppingBag, Trash2, User } from 'lucide-react';
 import { useAuth, useCart, useRouter } from '../context/storeHooks';
+import { ProfileOrdersPanel } from './profile/ProfileOrdersPanel';
 import { withBase } from '../lib/basePath';
 import {
   ALLOWED_FINISH_OPTIONS,
@@ -240,6 +241,8 @@ export function AuthPage() {
   const [googleSetupNeeded, setGoogleSetupNeeded] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [profileTab, setProfileTab] = useState('profile'); // 'profile' | 'orders'
+  const [ordersCount, setOrdersCount] = useState(null);
   const [profileSavedToast, setProfileSavedToast] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -420,108 +423,151 @@ export function AuthPage() {
               </div>
             </div>
 
-            {profileSavedToast && (
-              <div className="auth-saved-banner" role="status">
-                <Check size={16} strokeWidth={1.5} />
-                <span>Your profile details have been saved.</span>
-              </div>
-            )}
-
-            <div className="auth-dossier-grid">
-              <div className="auth-dossier-item">
-                <span>Full name</span>
-                <strong dir="auto">{user.fullName}</strong>
-              </div>
-              <div className="auth-dossier-item">
-                <span>Phone number</span>
-                <strong dir="auto">{user.phone}</strong>
-              </div>
-              <div className="auth-dossier-item">
-                <span>Email address</span>
-                <strong dir="auto">{user.email}</strong>
-              </div>
-              <div className="auth-dossier-item">
-                <span>Preferred finish</span>
-                <strong>{user.preferredFinish}</strong>
-              </div>
-              <div className="auth-dossier-item auth-full-span">
-                <span>Delivery address</span>
-                <strong dir="auto">
-                  {user.address}, {user.city} {user.postalCode}, {user.country}
-                </strong>
-              </div>
-            </div>
-
-            <div className="auth-actions-row">
+            <div className="auth-profile-tabs" role="tablist" aria-label="Account sections">
               <button
                 type="button"
-                className="auth-submit-btn"
-                onClick={() => navigate('/collection')}
+                role="tab"
+                aria-selected={profileTab === 'profile'}
+                className={`auth-profile-tab ${profileTab === 'profile' ? 'is-active' : ''}`}
+                onClick={() => setProfileTab('profile')}
               >
-                Explore collection
+                <User size={15} strokeWidth={1.6} />
+                <span>Profile details</span>
               </button>
               <button
                 type="button"
-                className="auth-secondary-btn"
-                onClick={() => navigate('/cart')}
+                role="tab"
+                aria-selected={profileTab === 'orders'}
+                className={`auth-profile-tab ${profileTab === 'orders' ? 'is-active' : ''}`}
+                onClick={() => setProfileTab('orders')}
               >
-                <ShoppingBag size={16} strokeWidth={1.5} />
-                <span>View basket ({cartCount})</span>
+                <Package size={15} strokeWidth={1.6} />
+                <span>
+                  My orders{ordersCount !== null ? ` (${ordersCount})` : ''}
+                </span>
               </button>
-              {cartCount > 0 && (
-                <button
-                  type="button"
-                  className="auth-secondary-btn"
-                  onClick={() => navigate('/checkout')}
-                >
-                  Proceed to checkout
-                </button>
-              )}
-              {!user.isAdmin && !confirmDeleteOpen && (
-                <button
-                  type="button"
-                  className="auth-danger-btn"
-                  onClick={() => {
-                    setDeleteError('');
-                    setConfirmDeleteOpen(true);
-                  }}
-                >
-                  <Trash2 size={16} strokeWidth={1.5} />
-                  <span>Delete account</span>
-                </button>
-              )}
             </div>
 
-            {confirmDeleteOpen && (
-              <div className="auth-delete-confirm" role="region" aria-label="Confirm Account Deletion">
-                <p>
-                  Permanently delete your Luxe Store profile and personal data? You can register
-                  again later with Google.
-                </p>
-                {deleteError && (
-                  <p className="auth-error" role="alert">
-                    {deleteError}
-                  </p>
+            {profileTab === 'orders' ? (
+              <ProfileOrdersPanel
+                user={user}
+                navigate={navigate}
+                onOrderCountChange={setOrdersCount}
+              />
+            ) : (
+              <>
+                {profileSavedToast && (
+                  <div className="auth-saved-banner" role="status">
+                    <Check size={16} strokeWidth={1.5} />
+                    <span>Your profile details have been saved.</span>
+                  </div>
                 )}
+
+                <div className="auth-dossier-grid">
+                  <div className="auth-dossier-item">
+                    <span>Full name</span>
+                    <strong dir="auto">{user.fullName}</strong>
+                  </div>
+                  <div className="auth-dossier-item">
+                    <span>Phone number</span>
+                    <strong dir="auto">{user.phone}</strong>
+                  </div>
+                  <div className="auth-dossier-item">
+                    <span>Email address</span>
+                    <strong dir="auto">{user.email}</strong>
+                  </div>
+                  <div className="auth-dossier-item">
+                    <span>Preferred finish</span>
+                    <strong>{user.preferredFinish}</strong>
+                  </div>
+                  <div className="auth-dossier-item auth-full-span">
+                    <span>Delivery address</span>
+                    <strong dir="auto">
+                      {user.address}, {user.city} {user.postalCode}, {user.country}
+                    </strong>
+                  </div>
+                </div>
+
                 <div className="auth-actions-row">
                   <button
                     type="button"
                     className="auth-submit-btn"
-                    disabled={deleteLoading}
-                    onClick={handleConfirmDeleteAccount}
+                    onClick={() => setProfileTab('orders')}
                   >
-                    {deleteLoading ? 'Deleting...' : 'Confirm permanent deletion'}
+                    <Package size={16} strokeWidth={1.5} />
+                    <span>My orders &amp; tracking</span>
                   </button>
                   <button
                     type="button"
                     className="auth-secondary-btn"
-                    disabled={deleteLoading}
-                    onClick={() => setConfirmDeleteOpen(false)}
+                    onClick={() => navigate('/collection')}
                   >
-                    Cancel
+                    Explore collection
                   </button>
+                  <button
+                    type="button"
+                    className="auth-secondary-btn"
+                    onClick={() => navigate('/cart')}
+                  >
+                    <ShoppingBag size={16} strokeWidth={1.5} />
+                    <span>View basket ({cartCount})</span>
+                  </button>
+                  {cartCount > 0 && (
+                    <button
+                      type="button"
+                      className="auth-secondary-btn"
+                      onClick={() => navigate('/checkout')}
+                    >
+                      Proceed to checkout
+                    </button>
+                  )}
+                  {!user.isAdmin && !confirmDeleteOpen && (
+                    <button
+                      type="button"
+                      className="auth-danger-btn"
+                      onClick={() => {
+                        setDeleteError('');
+                        setConfirmDeleteOpen(true);
+                      }}
+                    >
+                      <Trash2 size={16} strokeWidth={1.5} />
+                      <span>Delete account</span>
+                    </button>
+                  )}
                 </div>
-              </div>
+
+                {confirmDeleteOpen && (
+                  <div className="auth-delete-confirm" role="region" aria-label="Confirm Account Deletion">
+                    <p>
+                      Permanently delete your Luxe Store profile and personal data? You can register
+                      again later with Google.
+                    </p>
+                    {deleteError && (
+                      <p className="auth-error" role="alert">
+                        {deleteError}
+                      </p>
+                    )}
+                    <div className="auth-actions-row">
+                      <button
+                        type="button"
+                        className="auth-submit-btn"
+                        disabled={deleteLoading}
+                        onClick={handleConfirmDeleteAccount}
+                      >
+                        {deleteLoading ? 'Deleting...' : 'Confirm permanent deletion'}
+                      </button>
+                      <button
+                        type="button"
+                        className="auth-secondary-btn"
+                        disabled={deleteLoading}
+                        onClick={() => setConfirmDeleteOpen(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </section>
         )}

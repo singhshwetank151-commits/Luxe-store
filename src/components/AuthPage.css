@@ -363,6 +363,36 @@
   gap: 12px;
 }
 
+.auth-profile-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.auth-profile-tab {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 240, 220, 0.16);
+  background: rgba(255, 240, 220, 0.04);
+  color: rgba(255, 240, 220, 0.78);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.auth-profile-tab.is-active {
+  background: #fff0dc;
+  color: #4f060c;
+  border-color: #fff0dc;
+  font-weight: 600;
+}
+
 .auth-dossier-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
