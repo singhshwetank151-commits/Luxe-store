@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   ScanSearch,
+  Sparkles,
   Star,
   Trash2,
   Upload,
@@ -27,8 +28,10 @@ import {
   MAX_PRODUCT_IMAGES,
 } from '../../lib/security';
 import {
+  computeSuggestedMrp,
   createBatchQueueEntry,
   isQueueEntryPublishable,
+  partitionMediaFiles,
   summarizeBatchQueue,
 } from '../../lib/batchQueue';
 import {
@@ -36,6 +39,7 @@ import {
   uploadProductImagesToStorage,
   uploadProductVideoToStorage,
 } from '../../lib/adminCatalogActions';
+import './QuickBatchUploader.css';
 
 export function QuickBatchUploader({
   categories = [],
@@ -48,20 +52,27 @@ export function QuickBatchUploader({
   setFeedback,
 }) {
   const [step, setStep] = useState('upload'); // 'upload' | 'price'
+  const [uploadMode, setUploadMode] = useState('split'); // 'split' (1 photo = 1 item) | 'gallery' (all photos = 1 item)
+  const [isDragging, setIsDragging] = useState(false);
   const [imageUrls, setImageUrls] = useState([]);
   const [videoUrl, setVideoUrl] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [defaultCategoryId, setDefaultCategoryId] = useState('');
   const [defaultStock, setDefaultStock] = useState('5');
   const [defaultDiscord, setDefaultDiscord] = useState(true);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadStatusText, setUploadStatusText] = useState('');
   const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const [onlyNeedsPrice, setOnlyNeedsPrice] = useState(false);
   const [batchPublishing, setBatchPublishing] = useState(false);
   const [batchProgress, setBatchProgress] = useState('');
 
+  const dropMediaInputRef = useRef(null);
   const photoInputRef = useRef(null);
   const videoInputRef = useRef(null);
+  const priceInputRefs = useRef(new Map());
   const nextCounterRef = useRef(
     queue.reduce((max, item) => Math.max(max, item.itemNumber || 0), 0) + 1
   );
@@ -85,52 +96,203 @@ export function QuickBatchUploader({
     return map;
   }, [discordWebhooks]);
 
-  const handlePhotoFiles = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-
-    if (remainingSlots <= 0) {
-      setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per item.` });
-      if (photoInputRef.current) photoInputRef.current.value = '';
+  const processMixedMediaFiles = async (rawFiles) => {
+    const { images, videos, rejected } = partitionMediaFiles(rawFiles);
+    if (rejected.length > 0 && images.length === 0 && videos.length === 0) {
+      setFeedback({
+        type: 'error',
+        text: `Unsupported file(s): ${rejected.slice(0, 2).join(', ')}. Use JPEG/PNG/WebP or MP4/WebM.`,
+      });
       return;
     }
 
-    setUploadingPhotos(true);
-    try {
-      const { uploadedUrls, errors, skippedForLimit } = await uploadProductImagesToStorage(
-        files,
-        `batch-${nextCounterRef.current}`,
-        remainingSlots
-      );
-      if (uploadedUrls.length > 0) {
-        setImageUrls((prev) => {
-          const merged = [...prev];
-          for (const u of uploadedUrls) {
-            if (!merged.includes(u) && merged.length < MAX_PRODUCT_IMAGES) {
-              merged.push(u);
+    // Express 1-Photo-Per-Item Mode: queue every dropped photo immediately as its own item!
+    if (uploadMode === 'split' && images.length > 0 && imageUrls.length === 0) {
+      setUploadingPhotos(true);
+      const createdEntries = [];
+      let firstErr = '';
+
+      try {
+        for (let i = 0; i < images.length; i++) {
+          const imgFile = images[i];
+          const itemNum = nextCounterRef.current;
+          nextCounterRef.current += 1;
+          setUploadStatusText(`Uploading item ${i + 1} of ${images.length}...`);
+
+          const { uploadedUrls, errors } = await uploadProductImagesToStorage(
+            [imgFile],
+            `batch-${itemNum}`,
+            1
+          );
+          if (uploadedUrls.length > 0) {
+            let pairedVideo = '';
+            if (images.length === 1 && videos.length > 0) {
+              setUploadingVideo(true);
+              const vRes = await uploadProductVideoToStorage(videos[0], `batch-${itemNum}`);
+              setUploadingVideo(false);
+              if (vRes.videoUrl) pairedVideo = vRes.videoUrl;
             }
+            createdEntries.push(
+              createBatchQueueEntry({
+                imageUrls: uploadedUrls,
+                videoUrl: pairedVideo,
+                categories,
+                forcedCategoryId: defaultCategoryId,
+                stockQuantity: defaultStock,
+                postToDiscord: defaultDiscord,
+                index: itemNum,
+              })
+            );
+          } else if (errors.length > 0 && !firstErr) {
+            firstErr = errors[0];
           }
-          return merged;
-        });
+        }
+
+        if (createdEntries.length > 0) {
+          setQueue((prev) => [...prev, ...createdEntries]);
+          const videoSkipNote =
+            images.length > 1 && videos.length > 0
+              ? ' Switch to "Gallery (1 item)" to pair a video with multiple photos.'
+              : '';
+          setFeedback({
+            type: 'success',
+            text: `Queued ${createdEntries.length} separate item${
+              createdEntries.length === 1 ? '' : 's'
+            } — AI is filling details in the background!${videoSkipNote}`,
+          });
+        } else if (firstErr) {
+          setFeedback({ type: 'error', text: firstErr });
+        }
+      } catch (err) {
         setFeedback({
-          type: 'success',
-          text:
-            skippedForLimit > 0
-              ? `Uploaded ${uploadedUrls.length} photo(s) (${skippedForLimit} skipped over ${MAX_PRODUCT_IMAGES} max).`
-              : `Uploaded ${uploadedUrls.length} photo(s) for Item #${nextCounterRef.current}. Add video or click Next.`,
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Unable to upload dropped photos.',
         });
+      } finally {
+        setUploadingPhotos(false);
+        setUploadingVideo(false);
+        setUploadStatusText('');
       }
-      if (errors.length > 0) {
-        setFeedback({ type: 'error', text: errors[0] });
+      return;
+    }
+
+    // Gallery Mode (all dropped photos + video attach to the current item)
+    if (images.length > 0) {
+      if (remainingSlots <= 0) {
+        setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per item.` });
+      } else {
+        setUploadingPhotos(true);
+        setUploadStatusText(`Uploading ${Math.min(images.length, remainingSlots)} photo(s)...`);
+        try {
+          const { uploadedUrls, errors, skippedForLimit } = await uploadProductImagesToStorage(
+            images,
+            `batch-${nextCounterRef.current}`,
+            remainingSlots
+          );
+          if (uploadedUrls.length > 0) {
+            setImageUrls((prev) => {
+              const merged = [...prev];
+              for (const u of uploadedUrls) {
+                if (!merged.includes(u) && merged.length < MAX_PRODUCT_IMAGES) {
+                  merged.push(u);
+                }
+              }
+              return merged;
+            });
+            setFeedback({
+              type: 'success',
+              text:
+                skippedForLimit > 0
+                  ? `Uploaded ${uploadedUrls.length} photo(s) (${skippedForLimit} skipped over ${MAX_PRODUCT_IMAGES} max).`
+                  : `Uploaded ${uploadedUrls.length} photo(s) for Item #${nextCounterRef.current}. Drop more or click Next.`,
+            });
+          }
+          if (errors.length > 0) {
+            setFeedback({ type: 'error', text: errors[0] });
+          }
+        } catch (err) {
+          setFeedback({
+            type: 'error',
+            text: err instanceof Error ? err.message : 'Unable to upload photos.',
+          });
+        } finally {
+          setUploadingPhotos(false);
+          setUploadStatusText('');
+        }
       }
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to upload photos.',
-      });
-    } finally {
-      setUploadingPhotos(false);
-      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+
+    if (videos.length > 0) {
+      setUploadingVideo(true);
+      setUploadStatusText('Uploading video...');
+      try {
+        const { videoUrl: uploaded, error } = await uploadProductVideoToStorage(
+          videos[0],
+          `batch-${nextCounterRef.current}`
+        );
+        if (error || !uploaded) {
+          setFeedback({ type: 'error', text: error || 'Unable to upload video.' });
+        } else {
+          setVideoUrl(uploaded);
+          setVideoUrlInput('');
+          setFeedback({
+            type: 'success',
+            text: `Video attached to Item #${nextCounterRef.current}. Click Next to queue AI auto-fill.`,
+          });
+        }
+      } catch (err) {
+        setFeedback({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Unable to upload video.',
+        });
+      } finally {
+        setUploadingVideo(false);
+        setUploadStatusText('');
+      }
+    }
+  };
+
+  const handlePhotoFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (photoInputRef.current) photoInputRef.current.value = '';
+    if (files.length === 0) return;
+    await processMixedMediaFiles(files);
+  };
+
+  const handleVideoFile = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (videoInputRef.current) videoInputRef.current.value = '';
+    if (files.length === 0) return;
+    await processMixedMediaFiles(files);
+  };
+
+  const handleUnifiedDropFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (dropMediaInputRef.current) dropMediaInputRef.current.value = '';
+    if (files.length === 0) return;
+    await processMixedMediaFiles(files);
+  };
+
+  const handleZoneDrop = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (uploadingAny) return;
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length > 0) {
+      await processMixedMediaFiles(files);
+    }
+  };
+
+  const handleZonePaste = async (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const files = items
+      .filter((it) => it.kind === 'file')
+      .map((it) => it.getAsFile())
+      .filter(Boolean);
+    if (files.length > 0 && !uploadingAny) {
+      e.preventDefault();
+      await processMixedMediaFiles(files);
     }
   };
 
@@ -141,6 +303,25 @@ export function QuickBatchUploader({
       setFeedback({ type: 'error', text: 'Photo URL must start with https:// or /.' });
       return;
     }
+    if (uploadMode === 'split' && imageUrls.length === 0) {
+      const itemNum = nextCounterRef.current;
+      nextCounterRef.current += 1;
+      const entry = createBatchQueueEntry({
+        imageUrls: [clean],
+        categories,
+        forcedCategoryId: defaultCategoryId,
+        stockQuantity: defaultStock,
+        postToDiscord: defaultDiscord,
+        index: itemNum,
+      });
+      setQueue((prev) => [...prev, entry]);
+      setUrlInput('');
+      setFeedback({
+        type: 'success',
+        text: `Item #${itemNum} queued from URL — AI is filling details in the background.`,
+      });
+      return;
+    }
     if (imageUrls.length >= MAX_PRODUCT_IMAGES) {
       setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per item.` });
       return;
@@ -149,37 +330,6 @@ export function QuickBatchUploader({
       setImageUrls((prev) => [...prev, clean]);
     }
     setUrlInput('');
-  };
-
-  const handleVideoFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setUploadingVideo(true);
-    try {
-      const { videoUrl: uploaded, error } = await uploadProductVideoToStorage(
-        file,
-        `batch-${nextCounterRef.current}`
-      );
-      if (error || !uploaded) {
-        setFeedback({ type: 'error', text: error || 'Unable to upload video.' });
-        return;
-      }
-      setVideoUrl(uploaded);
-      setVideoUrlInput('');
-      setFeedback({
-        type: 'success',
-        text: `Video attached to Item #${nextCounterRef.current}. Click Next to queue AI auto-fill.`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to upload video.',
-      });
-    } finally {
-      setUploadingVideo(false);
-      if (videoInputRef.current) videoInputRef.current.value = '';
-    }
   };
 
   const handleApplyVideoUrl = () => {
@@ -213,6 +363,7 @@ export function QuickBatchUploader({
       imageUrls: finalPhotos,
       videoUrl: finalVideo,
       categories,
+      forcedCategoryId: defaultCategoryId,
       stockQuantity: defaultStock,
       postToDiscord: defaultDiscord,
       index: itemNum,
@@ -245,8 +396,7 @@ export function QuickBatchUploader({
   const handleFinishUploading = () => {
     if (uploadingAny) return;
     const hasPendingMedia =
-      imageUrls.length > 0 ||
-      (urlInput.trim() && isSafeAssetImageUrl(urlInput.trim()));
+      imageUrls.length > 0 || (urlInput.trim() && isSafeAssetImageUrl(urlInput.trim()));
     if (hasPendingMedia) {
       enqueueCurrentComposer();
     }
@@ -270,6 +420,51 @@ export function QuickBatchUploader({
       else next.add(queueId);
       return next;
     });
+  };
+
+  const applyBulkCategory = (catId) => {
+    if (!catId) return;
+    setQueue((prev) =>
+      prev.map((item) =>
+        item.publishStatus === 'published'
+          ? item
+          : { ...item, categoryId: catId, categoryLocked: true }
+      )
+    );
+    const catName = categories.find((c) => c.id === catId)?.name || 'Selected category';
+    setFeedback({ type: 'success', text: `Updated category to "${catName}" on all draft items.` });
+  };
+
+  const applyBulkMrpMarkup = (pct) => {
+    let updated = 0;
+    setQueue((prev) =>
+      prev.map((item) => {
+        if (item.publishStatus === 'published') return item;
+        const mrp = computeSuggestedMrp(item.sellingPrice, pct);
+        if (!mrp) return item;
+        updated += 1;
+        return { ...item, originalPrice: mrp };
+      })
+    );
+    if (updated === 0) {
+      setFeedback({ type: 'error', text: 'Enter selling prices first before auto-filling MRP.' });
+    } else {
+      setFeedback({
+        type: 'success',
+        text: `Calculated +${pct}% MRP on ${updated} priced item${updated === 1 ? '' : 's'}.`,
+      });
+    }
+  };
+
+  const applyBulkStock = (qtyStr) => {
+    const qty = Number(qtyStr);
+    if (!Number.isInteger(qty) || qty < 0 || qty > 100000) return;
+    setQueue((prev) =>
+      prev.map((item) =>
+        item.publishStatus === 'published' ? item : { ...item, stockQuantity: String(qty) }
+      )
+    );
+    setFeedback({ type: 'success', text: `Set stock to ${qty} across all draft items.` });
   };
 
   const publishSingleItem = async (item) => {
@@ -340,7 +535,9 @@ export function QuickBatchUploader({
 
     for (let i = 0; i < candidates.length; i++) {
       const target = candidates[i];
-      setBatchProgress(`Publishing ${i + 1} of ${candidates.length} (${target.name || 'Item'})...`);
+      setBatchProgress(
+        `Publishing ${i + 1} of ${candidates.length} (${target.name || 'Item'})...`
+      );
       const res = await publishSingleItem(target);
       if (res.ok) {
         publishedCount += 1;
@@ -378,13 +575,42 @@ export function QuickBatchUploader({
 
   const draftItemsCount = queue.filter((item) => item.publishStatus !== 'published').length;
 
+  const visibleReviewQueue = useMemo(() => {
+    if (!onlyNeedsPrice) return queue;
+    return queue.filter(
+      (item) => item.publishStatus !== 'published' && !String(item.sellingPrice || '').trim()
+    );
+  }, [queue, onlyNeedsPrice]);
+
+  const handlePriceEnterJump = (e, currentQueueId) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const draftIds = visibleReviewQueue
+      .filter((it) => it.publishStatus !== 'published')
+      .map((it) => it.queueId);
+    const idx = draftIds.indexOf(currentQueueId);
+    if (idx !== -1 && idx + 1 < draftIds.length) {
+      const nextInput = priceInputRefs.current.get(draftIds[idx + 1]);
+      if (nextInput) {
+        nextInput.focus();
+        nextInput.select?.();
+      }
+    }
+  };
+
   return (
-    <div className="adm-panel adm-batch-panel" role="region" aria-label="Quick batch product uploader">
+    <div
+      className="adm-panel adm-batch-panel"
+      role="region"
+      aria-label="Quick batch product uploader"
+      onPaste={handleZonePaste}
+    >
       <div className="adm-panel-head">
         <div>
-          <h2>Quick Batch Upload · AI Queue</h2>
+          <h2>Quick Batch Upload · Express Queue</h2>
           <p className="adm-muted-note">
-            Upload each item&apos;s photos &amp; video, click Next while AI auto-fills specs in the background, then set selling prices at the end.
+            Drop or select photos (1 item per photo, or multiple photos per item). Drafts auto-save
+            locally while AI prepares titles, descriptions, and specs.
           </p>
         </div>
         <button type="button" className="adm-secondary-btn" onClick={onClose}>
@@ -403,7 +629,7 @@ export function QuickBatchUploader({
             className={`adm-filter-pill ${step === 'upload' ? 'is-active' : ''}`}
             onClick={() => setStep('upload')}
           >
-            1. Upload photos &amp; video
+            1. Drop / Upload items
           </button>
           <button
             type="button"
@@ -412,7 +638,7 @@ export function QuickBatchUploader({
             className={`adm-filter-pill ${step === 'price' ? 'is-active' : ''}`}
             onClick={() => setStep('price')}
           >
-            2. Set selling prices &amp; publish ({draftItemsCount})
+            2. Price &amp; publish ({draftItemsCount})
           </button>
         </div>
 
@@ -443,20 +669,74 @@ export function QuickBatchUploader({
 
       {step === 'upload' ? (
         <div className="adm-batch-composer">
-          <div className="adm-batch-composer-head">
-            <span className="adm-batch-item-tag">Item #{nextCounterRef.current}</span>
-            <span className="adm-muted-note">
-              Skip typing titles or descriptions — AI &amp; Google Lens fill them as soon as you click Next.
-            </span>
+          {/* Express vs Gallery Mode Selector */}
+          <div className="adm-batch-mode-row">
+            <div className="adm-filter-pills" role="group" aria-label="Batch upload mode">
+              <button
+                type="button"
+                className={`adm-filter-pill ${uploadMode === 'split' ? 'is-active' : ''}`}
+                onClick={() => setUploadMode('split')}
+              >
+                <Sparkles size={13} strokeWidth={1.6} />
+                <span>Express: Each photo = 1 new item</span>
+              </button>
+              <button
+                type="button"
+                className={`adm-filter-pill ${uploadMode === 'gallery' ? 'is-active' : ''}`}
+                onClick={() => setUploadMode('gallery')}
+              >
+                <Layers size={13} strokeWidth={1.6} />
+                <span>Gallery: Multiple photos + video = 1 item</span>
+              </button>
+            </div>
+
+            {uploadMode === 'gallery' && (
+              <span className="adm-batch-item-tag">Item #{nextCounterRef.current}</span>
+            )}
           </div>
 
-          {/* Photo Picker & Preview Grid */}
-          <div className="adm-field">
-            <span>
-              Photos ({imageUrls.length} / {MAX_PRODUCT_IMAGES}) — first photo is main cover
-            </span>
-
-            <div className="adm-gallery-controls">
+          {/* Unified Drag & Drop + Paste Zone */}
+          <input
+            ref={dropMediaInputRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+            className="adm-hidden-file"
+            onChange={handleUnifiedDropFiles}
+          />
+          <div
+            className={`adm-batch-dropzone ${isDragging ? 'is-dragging' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-label="Drop or select photos and videos"
+            onClick={() => {
+              if (!uploadingAny) dropMediaInputRef.current?.click();
+            }}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && !uploadingAny) {
+                e.preventDefault();
+                dropMediaInputRef.current?.click();
+              }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleZoneDrop}
+          >
+            <Upload size={22} strokeWidth={1.5} />
+            <strong>
+              {uploadingAny
+                ? uploadStatusText || 'Uploading media...'
+                : uploadMode === 'split'
+                ? 'Drop multiple item photos here — each photo queues automatically!'
+                : `Drop photos & video for Item #${nextCounterRef.current} here`}
+            </strong>
+            <small>
+              Drag &amp; drop, click to pick files, or press Ctrl+V to paste a screenshot.
+            </small>
+            <div className="adm-batch-drop-btns" onClick={(e) => e.stopPropagation()}>
               <input
                 ref={photoInputRef}
                 type="file"
@@ -468,164 +748,156 @@ export function QuickBatchUploader({
               <button
                 type="button"
                 className="adm-primary-btn"
-                disabled={uploadingPhotos || remainingSlots <= 0}
+                disabled={uploadingAny || (uploadMode === 'gallery' && remainingSlots <= 0)}
                 onClick={() => photoInputRef.current?.click()}
               >
-                <Upload size={15} strokeWidth={1.5} />
+                <ImageIcon size={15} strokeWidth={1.5} />
                 <span>
                   {uploadingPhotos
-                    ? 'Uploading photos...'
-                    : remainingSlots <= 0
-                    ? 'Max photos reached'
+                    ? 'Uploading...'
+                    : uploadMode === 'split'
+                    ? 'Select photos (auto-queue all)'
                     : imageUrls.length > 0
-                    ? 'Add more photos'
-                    : 'Upload photos'}
+                    ? `Add more photos (${imageUrls.length}/${MAX_PRODUCT_IMAGES})`
+                    : 'Choose photos'}
                 </span>
               </button>
 
-              <div className="adm-url-add-group">
-                <input
-                  type="url"
-                  maxLength={500}
-                  placeholder="Or paste https:// photo URL..."
-                  value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddPhotoUrl();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="adm-secondary-btn"
-                  disabled={!urlInput.trim() || remainingSlots <= 0}
-                  onClick={handleAddPhotoUrl}
-                >
-                  <Plus size={15} strokeWidth={1.5} />
-                  <span>Add URL</span>
-                </button>
-              </div>
-            </div>
-
-            {imageUrls.length > 0 ? (
-              <div className="adm-gallery-grid">
-                {imageUrls.map((url, idx) => (
-                  <div
-                    key={`${url}-${idx}`}
-                    className={`adm-gallery-tile ${idx === 0 ? 'is-cover' : ''}`}
+              {uploadMode === 'gallery' && (
+                <>
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    className="adm-hidden-file"
+                    onChange={handleVideoFile}
+                  />
+                  <button
+                    type="button"
+                    className="adm-secondary-btn"
+                    disabled={uploadingAny}
+                    onClick={() => videoInputRef.current?.click()}
                   >
-                    <div className="adm-gallery-thumb">
-                      <img src={url} alt={`Queued item preview ${idx + 1}`} />
-                      {idx === 0 && <span className="adm-cover-tag">Cover</span>}
-                      <button
-                        type="button"
-                        className="adm-tile-remove"
-                        aria-label={`Remove photo ${idx + 1}`}
-                        onClick={() =>
-                          setImageUrls((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                      >
-                        <X size={13} strokeWidth={1.75} />
-                      </button>
-                    </div>
-                    <div className="adm-gallery-tile-actions">
-                      <button
-                        type="button"
-                        className="adm-mini-btn"
-                        aria-label="Move photo left"
-                        disabled={idx === 0}
-                        onClick={() => {
-                          setImageUrls((prev) => {
-                            const next = [...prev];
-                            const [moved] = next.splice(idx, 1);
-                            next.splice(idx - 1, 0, moved);
-                            return next;
-                          });
-                        }}
-                      >
-                        <ChevronLeft size={14} strokeWidth={1.5} />
-                      </button>
-                      {idx > 0 ? (
-                        <button
-                          type="button"
-                          className="adm-mini-btn adm-mini-cover"
-                          onClick={() => {
-                            setImageUrls((prev) => {
-                              const next = [...prev];
-                              const [picked] = next.splice(idx, 1);
-                              next.unshift(picked);
-                              return next;
-                            });
-                          }}
-                        >
-                          <Star size={12} strokeWidth={1.5} />
-                          <span>Cover</span>
-                        </button>
-                      ) : (
-                        <span className="adm-mini-label">Main</span>
-                      )}
-                      <button
-                        type="button"
-                        className="adm-mini-btn"
-                        aria-label="Move photo right"
-                        disabled={idx === imageUrls.length - 1}
-                        onClick={() => {
-                          setImageUrls((prev) => {
-                            const next = [...prev];
-                            const [moved] = next.splice(idx, 1);
-                            next.splice(idx + 1, 0, moved);
-                            return next;
-                          });
-                        }}
-                      >
-                        <ChevronRight size={14} strokeWidth={1.5} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="adm-gallery-empty">
-                <ImageIcon size={18} strokeWidth={1.5} />
-                <span>Select 1 or more photos of the item, optionally attach a video, then click Next.</span>
-              </div>
-            )}
+                    <Video size={15} strokeWidth={1.5} />
+                    <span>{uploadingVideo ? 'Uploading video...' : videoUrl ? 'Replace video' : 'Add video'}</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
-          {/* Optional Video Upload */}
-          <div className="adm-field">
-            <span>Product video (optional · MP4, WebM, MOV up to 50 MB)</span>
-            <div className="adm-gallery-controls">
-              <input
-                ref={videoInputRef}
-                type="file"
-                accept="video/mp4,video/webm,video/quicktime"
-                className="adm-hidden-file"
-                onChange={handleVideoFile}
-              />
-              <button
-                type="button"
-                className="adm-secondary-btn"
-                disabled={uploadingVideo}
-                onClick={() => videoInputRef.current?.click()}
-              >
-                <Video size={15} strokeWidth={1.5} />
-                <span>
-                  {uploadingVideo
-                    ? 'Uploading video...'
-                    : videoUrl
-                    ? 'Replace video'
-                    : 'Upload video'}
-                </span>
-              </button>
+          {/* Optional Paste URL row */}
+          <div className="adm-url-add-group">
+            <input
+              type="url"
+              maxLength={500}
+              placeholder="Or paste https:// photo URL..."
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddPhotoUrl();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="adm-secondary-btn"
+              disabled={!urlInput.trim() || (uploadMode === 'gallery' && remainingSlots <= 0)}
+              onClick={handleAddPhotoUrl}
+            >
+              <Plus size={15} strokeWidth={1.5} />
+              <span>{uploadMode === 'split' ? 'Queue URL' : 'Add photo URL'}</span>
+            </button>
+          </div>
 
+          {/* Gallery Mode Preview Tiles */}
+          {uploadMode === 'gallery' && imageUrls.length > 0 && (
+            <div className="adm-gallery-grid">
+              {imageUrls.map((url, idx) => (
+                <div
+                  key={`${url}-${idx}`}
+                  className={`adm-gallery-tile ${idx === 0 ? 'is-cover' : ''}`}
+                >
+                  <div className="adm-gallery-thumb">
+                    <img src={url} alt={`Queued item preview ${idx + 1}`} />
+                    {idx === 0 && <span className="adm-cover-tag">Cover</span>}
+                    <button
+                      type="button"
+                      className="adm-tile-remove"
+                      aria-label={`Remove photo ${idx + 1}`}
+                      onClick={() => setImageUrls((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <X size={13} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                  <div className="adm-gallery-tile-actions">
+                    <button
+                      type="button"
+                      className="adm-mini-btn"
+                      aria-label="Move photo left"
+                      disabled={idx === 0}
+                      onClick={() => {
+                        setImageUrls((prev) => {
+                          const next = [...prev];
+                          const [moved] = next.splice(idx, 1);
+                          next.splice(idx - 1, 0, moved);
+                          return next;
+                        });
+                      }}
+                    >
+                      <ChevronLeft size={14} strokeWidth={1.5} />
+                    </button>
+                    {idx > 0 ? (
+                      <button
+                        type="button"
+                        className="adm-mini-btn adm-mini-cover"
+                        onClick={() => {
+                          setImageUrls((prev) => {
+                            const next = [...prev];
+                            const [picked] = next.splice(idx, 1);
+                            next.unshift(picked);
+                            return next;
+                          });
+                        }}
+                      >
+                        <Star size={12} strokeWidth={1.5} />
+                        <span>Cover</span>
+                      </button>
+                    ) : (
+                      <span className="adm-mini-label">Main</span>
+                    )}
+                    <button
+                      type="button"
+                      className="adm-mini-btn"
+                      aria-label="Move photo right"
+                      disabled={idx === imageUrls.length - 1}
+                      onClick={() => {
+                        setImageUrls((prev) => {
+                          const next = [...prev];
+                          const [moved] = next.splice(idx, 1);
+                          next.splice(idx + 1, 0, moved);
+                          return next;
+                        });
+                      }}
+                    >
+                      <ChevronRight size={14} strokeWidth={1.5} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Gallery Mode Video URL/Preview */}
+          {uploadMode === 'gallery' && (
+            <div className="adm-field">
               <div className="adm-url-add-group">
                 <input
                   type="url"
                   maxLength={500}
-                  placeholder="Or paste https:// MP4/WebM video URL..."
+                  placeholder="Optional: paste https:// MP4/WebM video URL..."
                   value={videoUrl || videoUrlInput}
                   disabled={uploadingVideo}
                   onChange={(e) => {
@@ -664,24 +936,40 @@ export function QuickBatchUploader({
                   </button>
                 )}
               </div>
+
+              {videoUrl && (
+                <div className="adm-video-preview-card">
+                  <video
+                    src={videoUrl}
+                    controls
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="adm-video-player"
+                  />
+                </div>
+              )}
             </div>
+          )}
 
-            {videoUrl && (
-              <div className="adm-video-preview-card">
-                <video
-                  src={videoUrl}
-                  controls
-                  muted
-                  playsInline
-                  preload="metadata"
-                  className="adm-video-player"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Defaults + Next Item / Finish Actions */}
+          {/* Batch Defaults (Category Lock + Stock + Discord) */}
           <div className="adm-batch-defaults-row">
+            <label className="adm-batch-mini-field">
+              <span>Batch category</span>
+              <select
+                className="adm-batch-bulk-select"
+                value={defaultCategoryId}
+                onChange={(e) => setDefaultCategoryId(e.target.value)}
+              >
+                <option value="">Auto-detect via AI</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <label className="adm-batch-mini-field">
               <span>Default stock qty</span>
               <input
@@ -704,95 +992,125 @@ export function QuickBatchUploader({
           </div>
 
           <div className="adm-batch-cta-bar">
-            <button
-              type="button"
-              className="adm-primary-btn"
-              disabled={uploadingAny}
-              onClick={handleQueueAndNext}
-            >
-              <ScanSearch size={16} strokeWidth={1.5} />
-              <span>
-                {uploadingAny
-                  ? 'Uploading media...'
-                  : 'Next item \u2192 (Auto-fill in background)'}
-              </span>
-            </button>
+            {uploadMode === 'gallery' && (
+              <button
+                type="button"
+                className="adm-primary-btn"
+                disabled={uploadingAny}
+                onClick={handleQueueAndNext}
+              >
+                <ScanSearch size={16} strokeWidth={1.5} />
+                <span>
+                  {uploadingAny
+                    ? 'Uploading media...'
+                    : 'Next item \u2192 (Auto-fill in background)'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
-              className="adm-secondary-btn"
+              className={uploadMode === 'split' ? 'adm-primary-btn' : 'adm-secondary-btn'}
               disabled={uploadingAny}
               onClick={handleFinishUploading}
             >
               <span>
-                Finish &amp; enter prices ({draftItemsCount + (imageUrls.length > 0 ? 1 : 0)})
+                Set prices &amp; publish ({draftItemsCount + (imageUrls.length > 0 ? 1 : 0)})
               </span>
               <ArrowRight size={15} strokeWidth={1.5} />
             </button>
           </div>
 
-          {/* Live Compact Background Queue Strip */}
+          {/* Live Compact Background Queue Strip with Inline Quick Price */}
           {queue.length > 0 && (
             <div className="adm-batch-live-strip" aria-live="polite">
               <div className="adm-batch-live-head">
-                <strong>Background queue ({queue.length})</strong>
+                <strong>Queued items ({queue.length})</strong>
                 <span className="adm-muted-note">
-                  Keep uploading next items while AI completes details above.
+                  Enter ₹ price right here or switch to Step 2 when ready.
                 </span>
               </div>
               <div className="adm-batch-live-list">
-                {[...queue].reverse().map((item) => (
-                  <div key={item.queueId} className="adm-batch-live-row">
-                    <img
-                      src={item.imageUrls[0]}
-                      alt=""
-                      className="adm-batch-live-thumb"
-                    />
-                    <div className="adm-batch-live-info">
-                      <strong>
-                        #{item.itemNumber} ·{' '}
-                        {item.name
-                          ? item.name
-                          : item.aiStatus === 'failed'
-                          ? 'Needs manual review'
-                          : 'Identifying product...'}
-                      </strong>
-                      <small>
-                        {item.imageUrls.length} photo{item.imageUrls.length === 1 ? '' : 's'}
-                        {item.videoUrl ? ' + video' : ''}
-                        {item.aiStatus === 'ready' && item.brand ? ` · ${item.brand}` : ''}
-                        {item.aiError ? ` · ${item.aiError}` : ''}
-                      </small>
+                {[...queue].reverse().map((item) => {
+                  const isPublished = item.publishStatus === 'published';
+                  return (
+                    <div key={item.queueId} className="adm-batch-live-row">
+                      <img src={item.imageUrls[0]} alt="" className="adm-batch-live-thumb" />
+                      <div className="adm-batch-live-info">
+                        <strong>
+                          #{item.itemNumber} ·{' '}
+                          {item.name
+                            ? item.name
+                            : item.aiStatus === 'failed'
+                            ? 'Needs manual name'
+                            : 'Identifying product...'}
+                        </strong>
+                        <small>
+                          {item.imageUrls.length} photo{item.imageUrls.length === 1 ? '' : 's'}
+                          {item.videoUrl ? ' + video' : ''}
+                          {item.aiStatus === 'ready' && item.brand ? ` · ${item.brand}` : ''}
+                          {item.aiError ? ` · ${item.aiError}` : ''}
+                        </small>
+                      </div>
+                      <div className="adm-batch-inline-right">
+                        {!isPublished && (
+                          <input
+                            type="number"
+                            min={1}
+                            step="any"
+                            className="adm-batch-quick-price"
+                            aria-label={`Quick price for item #${item.itemNumber}`}
+                            placeholder="₹ Price"
+                            value={item.sellingPrice}
+                            onChange={(e) =>
+                              updateQueueItem(item.queueId, {
+                                sellingPrice: e.target.value,
+                                publishError: '',
+                              })
+                            }
+                          />
+                        )}
+                        <span
+                          className={`adm-pill ${
+                            isPublished
+                              ? 'adm-pill-delivered'
+                              : item.aiStatus === 'ready'
+                              ? 'adm-pill-confirmed'
+                              : item.aiStatus === 'failed'
+                              ? 'adm-pill-rejected'
+                              : 'adm-pill-pending'
+                          }`}
+                        >
+                          {isPublished
+                            ? 'Published'
+                            : item.aiStatus === 'ready'
+                            ? item.sellingPrice
+                              ? formatInr(Number(item.sellingPrice))
+                              : 'AI Ready'
+                            : item.aiStatus === 'failed'
+                            ? 'Failed'
+                            : 'Scanning...'}
+                        </span>
+                        {!isPublished && (
+                          <button
+                            type="button"
+                            className="adm-mini-btn"
+                            aria-label={`Remove item #${item.itemNumber}`}
+                            onClick={() => removeQueueItem(item.queueId)}
+                          >
+                            <X size={13} strokeWidth={1.6} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <span
-                      className={`adm-pill ${
-                        item.publishStatus === 'published'
-                          ? 'adm-pill-delivered'
-                          : item.aiStatus === 'ready'
-                          ? 'adm-pill-confirmed'
-                          : item.aiStatus === 'failed'
-                          ? 'adm-pill-rejected'
-                          : 'adm-pill-pending'
-                      }`}
-                    >
-                      {item.publishStatus === 'published'
-                        ? 'Published'
-                        : item.aiStatus === 'ready'
-                        ? item.sellingPrice
-                          ? formatInr(Number(item.sellingPrice))
-                          : 'Needs price'
-                        : item.aiStatus === 'failed'
-                        ? 'Retry / Edit'
-                        : 'AI scanning...'}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
       ) : (
-        /* Stage 2: Set Selling Prices & Publish */
+        /* Stage 2: Fast-Pricing & Publish */
         <div className="adm-batch-price-stage">
           <div className="adm-batch-stage-toolbar">
             <div className="adm-batch-stage-actions">
@@ -804,6 +1122,15 @@ export function QuickBatchUploader({
               >
                 <Plus size={15} strokeWidth={1.5} />
                 <span>Add more items</span>
+              </button>
+
+              <button
+                type="button"
+                className={`adm-filter-pill ${onlyNeedsPrice ? 'is-active' : ''}`}
+                disabled={batchPublishing}
+                onClick={() => setOnlyNeedsPrice((prev) => !prev)}
+              >
+                <span>Needs price only ({summary.readyNeedsPrice + summary.failed})</span>
               </button>
 
               {summary.published > 0 && (
@@ -832,22 +1159,83 @@ export function QuickBatchUploader({
               ) : (
                 <>
                   <Check size={16} strokeWidth={1.5} />
-                  <span>
-                    Publish all priced ({summary.readyToPublish})
-                  </span>
+                  <span>Publish all priced ({summary.readyToPublish})</span>
                 </>
               )}
             </button>
           </div>
 
-          {queue.length === 0 ? (
+          {draftItemsCount > 0 && (
+            <div className="adm-batch-bulk-bar">
+              <div className="adm-batch-bulk-group">
+                <span className="adm-batch-bulk-label">Bulk actions:</span>
+                <select
+                  className="adm-batch-bulk-select"
+                  aria-label="Apply category to all draft items"
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) applyBulkCategory(e.target.value);
+                    e.target.value = '';
+                  }}
+                >
+                  <option value="">Set all category...</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  className="adm-secondary-btn adm-btn-sm"
+                  onClick={() => applyBulkMrpMarkup(25)}
+                >
+                  +25% MRP
+                </button>
+                <button
+                  type="button"
+                  className="adm-secondary-btn adm-btn-sm"
+                  onClick={() => applyBulkMrpMarkup(35)}
+                >
+                  +35% MRP
+                </button>
+
+                <select
+                  className="adm-batch-bulk-select"
+                  aria-label="Set stock on all draft items"
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) applyBulkStock(e.target.value);
+                    e.target.value = '';
+                  }}
+                >
+                  <option value="">Set all stock...</option>
+                  {[1, 2, 3, 5, 10, 20].map((n) => (
+                    <option key={n} value={n}>
+                      Stock: {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="adm-batch-price-hint">
+                Tip: Press Enter inside Selling price to jump straight to the next item.
+              </span>
+            </div>
+          )}
+
+          {visibleReviewQueue.length === 0 ? (
             <div className="adm-gallery-empty">
               <Layers size={18} strokeWidth={1.5} />
-              <span>No items in batch queue yet. Switch to Upload photos &amp; video to add your first item.</span>
+              <span>
+                {onlyNeedsPrice && queue.length > 0
+                  ? 'All ready items already have a price! Click "Publish all priced" above.'
+                  : 'No items in batch queue yet. Switch to Drop / Upload items to add your first item.'}
+              </span>
             </div>
           ) : (
             <div className="adm-batch-review-list">
-              {queue.map((item) => {
+              {visibleReviewQueue.map((item) => {
                 const isPublished = item.publishStatus === 'published';
                 const isPublishing = item.publishStatus === 'publishing';
                 const isExpanded = expandedIds.has(item.queueId);
@@ -915,9 +1303,7 @@ export function QuickBatchUploader({
                                 <RefreshCw
                                   size={13}
                                   strokeWidth={1.5}
-                                  className={
-                                    item.aiStatus === 'analyzing' ? 'adm-spin' : ''
-                                  }
+                                  className={item.aiStatus === 'analyzing' ? 'adm-spin' : ''}
                                 />
                                 <span>
                                   {item.aiStatus === 'analyzing' ? 'Scanning...' : 'Retry AI'}
@@ -955,7 +1341,6 @@ export function QuickBatchUploader({
                           <p className="adm-batch-inline-err">{item.publishError}</p>
                         )}
 
-                        {/* Quick Summary + Prominent Price Row */}
                         <div className="adm-batch-card-grid">
                           <label className="adm-field adm-batch-name-field">
                             <span>Product name</span>
@@ -981,7 +1366,10 @@ export function QuickBatchUploader({
                               disabled={isPublished || isPublishing}
                               value={item.categoryId}
                               onChange={(e) =>
-                                updateQueueItem(item.queueId, { categoryId: e.target.value })
+                                updateQueueItem(item.queueId, {
+                                  categoryId: e.target.value,
+                                  categoryLocked: true,
+                                })
                               }
                             >
                               <option value="">Uncategorized</option>
@@ -1000,12 +1388,17 @@ export function QuickBatchUploader({
                           >
                             <span>Selling price (₹ INR) *</span>
                             <input
+                              ref={(el) => {
+                                if (el) priceInputRefs.current.set(item.queueId, el);
+                                else priceInputRefs.current.delete(item.queueId);
+                              }}
                               type="number"
                               disabled={isPublished || isPublishing}
                               min={1}
                               step="any"
                               placeholder="Enter ₹ amount"
                               value={item.sellingPrice}
+                              onKeyDown={(e) => handlePriceEnterJump(e, item.queueId)}
                               onChange={(e) =>
                                 updateQueueItem(item.queueId, {
                                   sellingPrice: e.target.value,
@@ -1059,7 +1452,6 @@ export function QuickBatchUploader({
                           )}
                         </div>
 
-                        {/* Collapsible Full Info / Specs Preview */}
                         {isExpanded && (
                           <div className="adm-batch-expanded">
                             <div className="adm-product-form-grid">

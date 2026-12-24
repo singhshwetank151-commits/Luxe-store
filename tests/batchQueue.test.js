@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyAutofillToQueueEntry,
+  computeSuggestedMrp,
   createBatchQueueEntry,
   isQueueEntryPublishable,
+  normalizeLoadedBatchQueue,
+  partitionMediaFiles,
   summarizeBatchQueue,
 } from '../src/lib/batchQueue.js';
 
@@ -113,4 +116,38 @@ test('Batch queue: publish eligibility requires valid selling price and summariz
   assert.equal(summary.readyNeedsPrice, 1);
   assert.equal(summary.readyToPublish, 1);
   assert.equal(summary.published, 1);
+});
+
+test('Batch queue: partitionMediaFiles, forcedCategoryId lock, MRP markup, and draft recovery work cleanly', () => {
+  const { images, videos, rejected } = partitionMediaFiles([
+    { name: 'watch.jpg', type: 'image/jpeg' },
+    { name: 'perfume.webp', type: 'image/webp' },
+    { name: 'reel.mp4', type: 'video/mp4' },
+    { name: 'notes.txt', type: 'text/plain' },
+  ]);
+  assert.equal(images.length, 2);
+  assert.equal(videos.length, 1);
+  assert.deepEqual(rejected, ['notes.txt']);
+
+  const lockedEntry = createBatchQueueEntry({
+    imageUrls: ['https://example.com/gift.jpg'],
+    categories: CATEGORIES,
+    forcedCategoryId: 'cat-perfumes',
+    index: 5,
+  });
+  const afterAi = applyAutofillToQueueEntry(lockedEntry, {
+    name: 'Luxury Watch Gift Set',
+    brand: 'Luxe',
+    categoryId: 'cat-watches',
+  });
+  assert.equal(afterAi.categoryId, 'cat-perfumes');
+  assert.equal(computeSuggestedMrp('3000', 25), '3750');
+
+  const recovered = normalizeLoadedBatchQueue([
+    { ...lockedEntry, aiStatus: 'analyzing', publishStatus: 'publishing' },
+    { ...lockedEntry, queueId: 'done', publishStatus: 'published' },
+  ]);
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0].aiStatus, 'queued');
+  assert.equal(recovered[0].publishStatus, 'draft');
 });

@@ -1,0 +1,133 @@
+.adm-batch-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.adm-batch-dropzone {
+  border: 1.5px dashed rgba(255, 224, 178, 0.34);
+  border-radius: 14px;
+  padding: 1.15rem 1rem;
+  background: rgba(255, 240, 220, 0.035);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.55rem;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+  cursor: pointer;
+}
+
+.adm-batch-dropzone:hover,
+.adm-batch-dropzone.is-dragging {
+  border-color: rgba(255, 224, 178, 0.72);
+  background: rgba(255, 240, 220, 0.08);
+}
+
+.adm-batch-dropzone.is-dragging {
+  transform: scale(1.005);
+}
+
+.adm-batch-dropzone strong {
+  font-size: 0.92rem;
+  color: #fff6ea;
+}
+
+.adm-batch-dropzone small {
+  font-size: 0.78rem;
+  color: rgba(255, 236, 220, 0.72);
+  max-width: 520px;
+}
+
+.adm-batch-drop-btns {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 0.2rem;
+}
+
+.adm-batch-inline-right {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.adm-batch-quick-price {
+  width: 112px;
+  height: 32px;
+  padding: 0 0.55rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 224, 178, 0.25);
+  background: rgba(0, 0, 0, 0.34);
+  color: #fff;
+  font-size: 0.79rem;
+}
+
+.adm-batch-quick-price:focus {
+  outline: none;
+  border-color: #ffe0b2;
+}
+
+.adm-batch-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.adm-batch-bulk-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.adm-batch-bulk-label {
+  font-size: 0.75rem;
+  color: rgba(255, 232, 235, 0.72);
+  font-weight: 500;
+}
+
+.adm-batch-bulk-select,
+.adm-batch-bulk-stock {
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  padding: 0 0.55rem;
+  font-size: 0.78rem;
+}
+
+.adm-batch-bulk-stock {
+  width: 74px;
+}
+
+.adm-batch-price-hint {
+  font-size: 0.75rem;
+  color: rgba(255, 224, 178, 0.78);
+}
+
+@media (max-width: 640px) {
+  .adm-batch-inline-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .adm-batch-quick-price {
+    flex: 1;
+  }
+}

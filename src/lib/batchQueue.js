@@ -1,4 +1,6 @@
-import { slugifyProductName } from './security.js';
+import { ALLOWED_PROOF_MIME_TYPES, ALLOWED_VIDEO_MIME_TYPES, slugifyProductName } from './security.js';
+
+const BATCH_QUEUE_STORAGE_KEY = 'luxe_admin_batch_queue_v1';
 
 export function makeBatchItemId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -16,15 +18,48 @@ export function makeSuggestedProductSku(name) {
   return `LS-${base || 'LUXE'}-${suffix}`;
 }
 
+export function partitionMediaFiles(files = []) {
+  const images = [];
+  const videos = [];
+  const rejected = [];
+
+  for (const file of Array.from(files || [])) {
+    if (!file) continue;
+    const type = String(file.type || '').toLowerCase();
+    const name = String(file.name || '').toLowerCase();
+    if (ALLOWED_PROOF_MIME_TYPES.includes(type) || /\.(jpe?g|png|webp)$/i.test(name)) {
+      images.push(file);
+    } else if (ALLOWED_VIDEO_MIME_TYPES.includes(type) || /\.(mp4|webm|mov)$/i.test(name)) {
+      videos.push(file);
+    } else {
+      rejected.push(file.name || 'unsupported file');
+    }
+  }
+
+  return { images, videos, rejected };
+}
+
+export function computeSuggestedMrp(sellingPrice, markupPercent = 30) {
+  const price = Number(sellingPrice);
+  if (!Number.isFinite(price) || price <= 0) return '';
+  const pct = Math.max(1, Math.min(300, Number(markupPercent) || 30));
+  const rawMrp = price * (1 + pct / 100);
+  // Round nicely to nearest ₹50 above ₹500 or nearest ₹10 below
+  const step = rawMrp >= 500 ? 50 : 10;
+  return String(Math.ceil(rawMrp / step) * step);
+}
+
 export function createBatchQueueEntry({
   imageUrls = [],
   videoUrl = '',
   categories = [],
+  forcedCategoryId = '',
   stockQuantity = '5',
   lowStockThreshold = '2',
   postToDiscord = true,
   index = 1,
 }) {
+  const lockCat = String(forcedCategoryId || '').trim();
   return {
     queueId: makeBatchItemId(),
     itemNumber: index,
@@ -38,7 +73,8 @@ export function createBatchQueueEntry({
     name: '',
     brand: 'Luxe Store',
     sku: makeSuggestedProductSku(`item${index}`),
-    categoryId: categories[0]?.id || '',
+    categoryId: lockCat || categories[0]?.id || '',
+    categoryLocked: Boolean(lockCat),
     sellingPrice: '',
     originalPrice: '',
     stockQuantity: String(stockQuantity || '5'),
@@ -81,7 +117,7 @@ export function applyAutofillToQueueEntry(entry, ai) {
     name: nextName,
     brand: nextBrand,
     sku: nextSku,
-    categoryId: ai.categoryId || entry.categoryId,
+    categoryId: entry.categoryLocked ? entry.categoryId : ai.categoryId || entry.categoryId,
     shortDescription: entry.shortDescription.trim()
       ? entry.shortDescription
       : ai.shortDescription || '',
@@ -90,6 +126,51 @@ export function applyAutofillToQueueEntry(entry, ai) {
       : ai.fullDescription || '',
     specsText: entry.specsText.trim() ? entry.specsText : ai.specsText || '',
   };
+}
+
+export function normalizeLoadedBatchQueue(rawEntries = []) {
+  if (!Array.isArray(rawEntries)) return [];
+  return rawEntries
+    .filter(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        item.queueId &&
+        Array.isArray(item.imageUrls) &&
+        item.imageUrls.length > 0 &&
+        item.publishStatus !== 'published'
+    )
+    .slice(0, 60)
+    .map((item) => ({
+      ...item,
+      aiStatus: item.aiStatus === 'analyzing' ? 'queued' : item.aiStatus || 'queued',
+      publishStatus: item.publishStatus === 'publishing' ? 'draft' : item.publishStatus || 'draft',
+    }));
+}
+
+export function loadSavedBatchQueue() {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(BATCH_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    return normalizeLoadedBatchQueue(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function saveBatchQueue(entries = []) {
+  if (typeof window === 'undefined') return;
+  try {
+    const drafts = normalizeLoadedBatchQueue(entries);
+    if (drafts.length === 0) {
+      window.localStorage.removeItem(BATCH_QUEUE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(BATCH_QUEUE_STORAGE_KEY, JSON.stringify(drafts));
+    }
+  } catch {
+    // Ignore storage quota restrictions
+  }
 }
 
 export function isQueueEntryPublishable(entry) {

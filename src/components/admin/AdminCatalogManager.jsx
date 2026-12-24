@@ -32,7 +32,9 @@ import {
 } from '../../lib/inventorySummary';
 import {
   applyAutofillToQueueEntry,
+  loadSavedBatchQueue,
   makeSuggestedProductSku as makeSuggestedSku,
+  saveBatchQueue,
   summarizeBatchQueue,
 } from '../../lib/batchQueue';
 import {
@@ -1464,10 +1466,14 @@ export function AdminCatalogManager({
     effectiveOpenMode === 'create' ? createEmptyDraft(categories) : null
   );
   const [batchOpen, setBatchOpen] = useState(() => effectiveOpenMode === 'batch');
-  const [batchQueue, setBatchQueue] = useState([]);
+  const [batchQueue, setBatchQueue] = useState(() => loadSavedBatchQueue());
   const batchSummary = useMemo(() => summarizeBatchQueue(batchQueue), [batchQueue]);
   const aiInFlightRef = useRef(new Set());
   const batchMountedRef = useRef(true);
+
+  useEffect(() => {
+    saveBatchQueue(batchQueue);
+  }, [batchQueue]);
 
   useEffect(() => {
     batchMountedRef.current = true;
