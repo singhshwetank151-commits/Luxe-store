@@ -1,26 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
+  Edit3,
   ExternalLink,
-  Image as ImageIcon,
-  Layers,
   Loader2,
   Plus,
   RefreshCw,
-  ScanSearch,
-  Sparkles,
-  Star,
-  Trash2,
+  SlidersHorizontal,
   Upload,
   Video,
   X,
 } from 'lucide-react';
-import { formatInr } from '../../lib/currency';
 import {
   buildGoogleLensSearchUrl,
   isSafeAssetImageUrl,
@@ -51,27 +41,22 @@ export function QuickBatchUploader({
   onClose,
   setFeedback,
 }) {
-  const [step, setStep] = useState('upload'); // 'upload' | 'price'
-  const [uploadMode, setUploadMode] = useState('split'); // 'split' (1 photo = 1 item) | 'gallery' (all photos = 1 item)
+  const [uploadMode, setUploadMode] = useState('split'); // 'split' | 'gallery'
   const [isDragging, setIsDragging] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [imageUrls, setImageUrls] = useState([]);
   const [videoUrl, setVideoUrl] = useState('');
   const [urlInput, setUrlInput] = useState('');
-  const [videoUrlInput, setVideoUrlInput] = useState('');
   const [defaultCategoryId, setDefaultCategoryId] = useState('');
   const [defaultStock, setDefaultStock] = useState('5');
   const [defaultDiscord, setDefaultDiscord] = useState(true);
-  const [uploadingPhotos, setUploadingPhotos] = useState(false);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadingAny, setUploadingAny] = useState(false);
   const [uploadStatusText, setUploadStatusText] = useState('');
   const [expandedIds, setExpandedIds] = useState(() => new Set());
-  const [onlyNeedsPrice, setOnlyNeedsPrice] = useState(false);
   const [batchPublishing, setBatchPublishing] = useState(false);
   const [batchProgress, setBatchProgress] = useState('');
 
   const dropMediaInputRef = useRef(null);
-  const photoInputRef = useRef(null);
-  const videoInputRef = useRef(null);
   const priceInputRefs = useRef(new Map());
   const nextCounterRef = useRef(
     queue.reduce((max, item) => Math.max(max, item.itemNumber || 0), 0) + 1
@@ -85,7 +70,6 @@ export function QuickBatchUploader({
   }, [queue]);
 
   const summary = useMemo(() => summarizeBatchQueue(queue), [queue]);
-  const uploadingAny = uploadingPhotos || uploadingVideo;
   const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - imageUrls.length);
 
   const webhookByCatId = useMemo(() => {
@@ -101,38 +85,33 @@ export function QuickBatchUploader({
     if (rejected.length > 0 && images.length === 0 && videos.length === 0) {
       setFeedback({
         type: 'error',
-        text: `Unsupported file(s): ${rejected.slice(0, 2).join(', ')}. Use JPEG/PNG/WebP or MP4/WebM.`,
+        text: `Use JPEG/PNG/WebP photos or MP4/WebM videos.`,
       });
       return;
     }
 
-    // Express 1-Photo-Per-Item Mode: queue every dropped photo immediately as its own item!
     if (uploadMode === 'split' && images.length > 0 && imageUrls.length === 0) {
-      setUploadingPhotos(true);
-      const createdEntries = [];
+      setUploadingAny(true);
+      const created = [];
       let firstErr = '';
-
       try {
         for (let i = 0; i < images.length; i++) {
-          const imgFile = images[i];
           const itemNum = nextCounterRef.current;
           nextCounterRef.current += 1;
-          setUploadStatusText(`Uploading item ${i + 1} of ${images.length}...`);
+          setUploadStatusText(`Uploading ${i + 1}/${images.length}...`);
 
           const { uploadedUrls, errors } = await uploadProductImagesToStorage(
-            [imgFile],
+            [images[i]],
             `batch-${itemNum}`,
             1
           );
           if (uploadedUrls.length > 0) {
             let pairedVideo = '';
             if (images.length === 1 && videos.length > 0) {
-              setUploadingVideo(true);
               const vRes = await uploadProductVideoToStorage(videos[0], `batch-${itemNum}`);
-              setUploadingVideo(false);
               if (vRes.videoUrl) pairedVideo = vRes.videoUrl;
             }
-            createdEntries.push(
+            created.push(
               createBatchQueueEntry({
                 imageUrls: uploadedUrls,
                 videoUrl: pairedVideo,
@@ -147,130 +126,67 @@ export function QuickBatchUploader({
             firstErr = errors[0];
           }
         }
-
-        if (createdEntries.length > 0) {
-          setQueue((prev) => [...prev, ...createdEntries]);
-          const videoSkipNote =
-            images.length > 1 && videos.length > 0
-              ? ' Switch to "Gallery (1 item)" to pair a video with multiple photos.'
-              : '';
-          setFeedback({
-            type: 'success',
-            text: `Queued ${createdEntries.length} separate item${
-              createdEntries.length === 1 ? '' : 's'
-            } — AI is filling details in the background!${videoSkipNote}`,
-          });
+        if (created.length > 0) {
+          setQueue((prev) => [...prev, ...created]);
         } else if (firstErr) {
           setFeedback({ type: 'error', text: firstErr });
         }
       } catch (err) {
         setFeedback({
           type: 'error',
-          text: err instanceof Error ? err.message : 'Unable to upload dropped photos.',
+          text: err instanceof Error ? err.message : 'Unable to upload files.',
         });
       } finally {
-        setUploadingPhotos(false);
-        setUploadingVideo(false);
+        setUploadingAny(false);
         setUploadStatusText('');
       }
       return;
     }
 
-    // Gallery Mode (all dropped photos + video attach to the current item)
-    if (images.length > 0) {
-      if (remainingSlots <= 0) {
-        setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per item.` });
-      } else {
-        setUploadingPhotos(true);
+    setUploadingAny(true);
+    try {
+      if (images.length > 0 && remainingSlots > 0) {
         setUploadStatusText(`Uploading ${Math.min(images.length, remainingSlots)} photo(s)...`);
-        try {
-          const { uploadedUrls, errors, skippedForLimit } = await uploadProductImagesToStorage(
-            images,
-            `batch-${nextCounterRef.current}`,
-            remainingSlots
-          );
-          if (uploadedUrls.length > 0) {
-            setImageUrls((prev) => {
-              const merged = [...prev];
-              for (const u of uploadedUrls) {
-                if (!merged.includes(u) && merged.length < MAX_PRODUCT_IMAGES) {
-                  merged.push(u);
-                }
-              }
-              return merged;
-            });
-            setFeedback({
-              type: 'success',
-              text:
-                skippedForLimit > 0
-                  ? `Uploaded ${uploadedUrls.length} photo(s) (${skippedForLimit} skipped over ${MAX_PRODUCT_IMAGES} max).`
-                  : `Uploaded ${uploadedUrls.length} photo(s) for Item #${nextCounterRef.current}. Drop more or click Next.`,
-            });
-          }
-          if (errors.length > 0) {
-            setFeedback({ type: 'error', text: errors[0] });
-          }
-        } catch (err) {
-          setFeedback({
-            type: 'error',
-            text: err instanceof Error ? err.message : 'Unable to upload photos.',
+        const { uploadedUrls, errors } = await uploadProductImagesToStorage(
+          images,
+          `batch-${nextCounterRef.current}`,
+          remainingSlots
+        );
+        if (uploadedUrls.length > 0) {
+          setImageUrls((prev) => {
+            const merged = [...prev];
+            for (const u of uploadedUrls) {
+              if (!merged.includes(u) && merged.length < MAX_PRODUCT_IMAGES) merged.push(u);
+            }
+            return merged;
           });
-        } finally {
-          setUploadingPhotos(false);
-          setUploadStatusText('');
         }
+        if (errors.length > 0) setFeedback({ type: 'error', text: errors[0] });
       }
-    }
-
-    if (videos.length > 0) {
-      setUploadingVideo(true);
-      setUploadStatusText('Uploading video...');
-      try {
+      if (videos.length > 0) {
+        setUploadStatusText('Uploading video...');
         const { videoUrl: uploaded, error } = await uploadProductVideoToStorage(
           videos[0],
           `batch-${nextCounterRef.current}`
         );
-        if (error || !uploaded) {
-          setFeedback({ type: 'error', text: error || 'Unable to upload video.' });
-        } else {
-          setVideoUrl(uploaded);
-          setVideoUrlInput('');
-          setFeedback({
-            type: 'success',
-            text: `Video attached to Item #${nextCounterRef.current}. Click Next to queue AI auto-fill.`,
-          });
-        }
-      } catch (err) {
-        setFeedback({
-          type: 'error',
-          text: err instanceof Error ? err.message : 'Unable to upload video.',
-        });
-      } finally {
-        setUploadingVideo(false);
-        setUploadStatusText('');
+        if (error) setFeedback({ type: 'error', text: error });
+        else if (uploaded) setVideoUrl(uploaded);
       }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Upload failed.',
+      });
+    } finally {
+      setUploadingAny(false);
+      setUploadStatusText('');
     }
   };
 
-  const handlePhotoFiles = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (photoInputRef.current) photoInputRef.current.value = '';
-    if (files.length === 0) return;
-    await processMixedMediaFiles(files);
-  };
-
-  const handleVideoFile = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (videoInputRef.current) videoInputRef.current.value = '';
-    if (files.length === 0) return;
-    await processMixedMediaFiles(files);
-  };
-
-  const handleUnifiedDropFiles = async (e) => {
+  const handleDropFiles = async (e) => {
     const files = Array.from(e.target.files || []);
     if (dropMediaInputRef.current) dropMediaInputRef.current.value = '';
-    if (files.length === 0) return;
-    await processMixedMediaFiles(files);
+    if (files.length > 0) await processMixedMediaFiles(files);
   };
 
   const handleZoneDrop = async (e) => {
@@ -279,9 +195,7 @@ export function QuickBatchUploader({
     setIsDragging(false);
     if (uploadingAny) return;
     const files = Array.from(e.dataTransfer?.files || []);
-    if (files.length > 0) {
-      await processMixedMediaFiles(files);
-    }
+    if (files.length > 0) await processMixedMediaFiles(files);
   };
 
   const handleZonePaste = async (e) => {
@@ -296,111 +210,57 @@ export function QuickBatchUploader({
     }
   };
 
-  const handleAddPhotoUrl = () => {
-    const clean = urlInput.trim();
-    if (!clean) return;
-    if (!isSafeAssetImageUrl(clean)) {
-      setFeedback({ type: 'error', text: 'Photo URL must start with https:// or /.' });
-      return;
-    }
-    if (uploadMode === 'split' && imageUrls.length === 0) {
-      const itemNum = nextCounterRef.current;
-      nextCounterRef.current += 1;
-      const entry = createBatchQueueEntry({
-        imageUrls: [clean],
-        categories,
-        forcedCategoryId: defaultCategoryId,
-        stockQuantity: defaultStock,
-        postToDiscord: defaultDiscord,
-        index: itemNum,
-      });
-      setQueue((prev) => [...prev, entry]);
-      setUrlInput('');
-      setFeedback({
-        type: 'success',
-        text: `Item #${itemNum} queued from URL — AI is filling details in the background.`,
-      });
-      return;
-    }
-    if (imageUrls.length >= MAX_PRODUCT_IMAGES) {
-      setFeedback({ type: 'error', text: `Maximum ${MAX_PRODUCT_IMAGES} photos per item.` });
-      return;
-    }
-    if (!imageUrls.includes(clean)) {
-      setImageUrls((prev) => [...prev, clean]);
-    }
-    setUrlInput('');
-  };
-
-  const handleApplyVideoUrl = () => {
-    const clean = videoUrlInput.trim();
-    if (!clean) return;
-    if (!isSafeAssetVideoUrl(clean)) {
-      setFeedback({ type: 'error', text: 'Video URL must start with https:// or /.' });
-      return;
-    }
-    setVideoUrl(clean);
-    setVideoUrlInput('');
-  };
-
-  const enqueueCurrentComposer = () => {
-    const pendingPhoto = urlInput.trim();
-    const finalPhotos =
-      pendingPhoto && isSafeAssetImageUrl(pendingPhoto) && !imageUrls.includes(pendingPhoto)
-        ? [...imageUrls, pendingPhoto]
-        : imageUrls;
-    const pendingVid = videoUrlInput.trim();
-    const finalVideo =
-      videoUrl || (pendingVid && isSafeAssetVideoUrl(pendingVid) ? pendingVid : '');
-
-    if (finalPhotos.length === 0) {
-      return null;
-    }
-
+  const handleQueueGalleryDraft = () => {
+    if (uploadingAny || imageUrls.length === 0) return;
     const itemNum = nextCounterRef.current;
     nextCounterRef.current += 1;
     const entry = createBatchQueueEntry({
-      imageUrls: finalPhotos,
-      videoUrl: finalVideo,
+      imageUrls,
+      videoUrl,
       categories,
       forcedCategoryId: defaultCategoryId,
       stockQuantity: defaultStock,
       postToDiscord: defaultDiscord,
       index: itemNum,
     });
-
     setQueue((prev) => [...prev, entry]);
     setImageUrls([]);
     setVideoUrl('');
-    setUrlInput('');
-    setVideoUrlInput('');
-    return entry;
   };
 
-  const handleQueueAndNext = () => {
-    if (uploadingAny) return;
-    const added = enqueueCurrentComposer();
-    if (!added) {
-      setFeedback({
-        type: 'error',
-        text: 'Upload at least 1 photo before clicking Next.',
-      });
+  const handleAddUrl = () => {
+    const clean = urlInput.trim();
+    if (!clean) return;
+    if (isSafeAssetImageUrl(clean)) {
+      if (uploadMode === 'split' && imageUrls.length === 0) {
+        const itemNum = nextCounterRef.current;
+        nextCounterRef.current += 1;
+        setQueue((prev) => [
+          ...prev,
+          createBatchQueueEntry({
+            imageUrls: [clean],
+            categories,
+            forcedCategoryId: defaultCategoryId,
+            stockQuantity: defaultStock,
+            postToDiscord: defaultDiscord,
+            index: itemNum,
+          }),
+        ]);
+        setUrlInput('');
+        return;
+      }
+      if (!imageUrls.includes(clean) && imageUrls.length < MAX_PRODUCT_IMAGES) {
+        setImageUrls((prev) => [...prev, clean]);
+      }
+      setUrlInput('');
       return;
     }
-    setFeedback({
-      type: 'success',
-      text: `Item #${added.itemNumber} queued — AI is filling its details in the background. Upload the next item now.`,
-    });
-  };
-
-  const handleFinishUploading = () => {
-    if (uploadingAny) return;
-    const hasPendingMedia =
-      imageUrls.length > 0 || (urlInput.trim() && isSafeAssetImageUrl(urlInput.trim()));
-    if (hasPendingMedia) {
-      enqueueCurrentComposer();
+    if (isSafeAssetVideoUrl(clean)) {
+      setVideoUrl(clean);
+      setUrlInput('');
+      return;
     }
-    setStep('price');
+    setFeedback({ type: 'error', text: 'URL must start with https:// or /.' });
   };
 
   const updateQueueItem = (queueId, patch) => {
@@ -422,19 +282,6 @@ export function QuickBatchUploader({
     });
   };
 
-  const applyBulkCategory = (catId) => {
-    if (!catId) return;
-    setQueue((prev) =>
-      prev.map((item) =>
-        item.publishStatus === 'published'
-          ? item
-          : { ...item, categoryId: catId, categoryLocked: true }
-      )
-    );
-    const catName = categories.find((c) => c.id === catId)?.name || 'Selected category';
-    setFeedback({ type: 'success', text: `Updated category to "${catName}" on all draft items.` });
-  };
-
   const applyBulkMrpMarkup = (pct) => {
     let updated = 0;
     setQueue((prev) =>
@@ -446,25 +293,9 @@ export function QuickBatchUploader({
         return { ...item, originalPrice: mrp };
       })
     );
-    if (updated === 0) {
-      setFeedback({ type: 'error', text: 'Enter selling prices first before auto-filling MRP.' });
-    } else {
-      setFeedback({
-        type: 'success',
-        text: `Calculated +${pct}% MRP on ${updated} priced item${updated === 1 ? '' : 's'}.`,
-      });
+    if (updated > 0) {
+      setFeedback({ type: 'success', text: `Set +${pct}% MRP on ${updated} item(s).` });
     }
-  };
-
-  const applyBulkStock = (qtyStr) => {
-    const qty = Number(qtyStr);
-    if (!Number.isInteger(qty) || qty < 0 || qty > 100000) return;
-    setQueue((prev) =>
-      prev.map((item) =>
-        item.publishStatus === 'published' ? item : { ...item, stockQuantity: String(qty) }
-      )
-    );
-    setFeedback({ type: 'success', text: `Set stock to ${qty} across all draft items.` });
   };
 
   const publishSingleItem = async (item) => {
@@ -492,7 +323,7 @@ export function QuickBatchUploader({
     if (!res.ok) {
       updateQueueItem(item.queueId, {
         publishStatus: 'error',
-        publishError: res.error || 'Could not publish item.',
+        publishError: res.error || 'Could not publish.',
       });
       return res;
     }
@@ -508,470 +339,123 @@ export function QuickBatchUploader({
   const handlePublishOne = async (item) => {
     const res = await publishSingleItem(item);
     if (res.ok) {
-      setFeedback({
-        type: 'success',
-        text: `${res.name} published (${res.photoCount} photos).${res.discordNote || ''}`,
-      });
+      setFeedback({ type: 'success', text: `Published ${res.name}.${res.discordNote || ''}` });
       onCatalogUpdated();
     } else {
       setFeedback({ type: 'error', text: res.error });
     }
   };
 
-  const handlePublishAllPriced = async () => {
+  const handlePublishAll = async () => {
     if (batchPublishing) return;
     const candidates = queue.filter(isQueueEntryPublishable);
-    if (candidates.length === 0) {
-      setFeedback({
-        type: 'error',
-        text: 'Enter a valid selling price (₹ INR) for at least one ready item first.',
-      });
-      return;
-    }
+    if (candidates.length === 0) return;
 
     setBatchPublishing(true);
     let publishedCount = 0;
-    let firstError = '';
+    let firstErr = '';
 
     for (let i = 0; i < candidates.length; i++) {
-      const target = candidates[i];
-      setBatchProgress(
-        `Publishing ${i + 1} of ${candidates.length} (${target.name || 'Item'})...`
-      );
-      const res = await publishSingleItem(target);
-      if (res.ok) {
-        publishedCount += 1;
-      } else if (!firstError) {
-        firstError = `${target.name || `Item #${target.itemNumber}`}: ${res.error}`;
-      }
+      setBatchProgress(`${i + 1}/${candidates.length}...`);
+      const res = await publishSingleItem(candidates[i]);
+      if (res.ok) publishedCount += 1;
+      else if (!firstErr) firstErr = res.error;
     }
 
     setBatchPublishing(false);
     setBatchProgress('');
+    if (publishedCount > 0) onCatalogUpdated();
 
-    if (publishedCount > 0) {
-      onCatalogUpdated();
-    }
-
-    if (firstError) {
-      setFeedback({
-        type: publishedCount > 0 ? 'success' : 'error',
-        text:
-          publishedCount > 0
-            ? `Published ${publishedCount} of ${candidates.length} items. Issue on remaining: ${firstError}`
-            : firstError,
-      });
-    } else {
-      setFeedback({
-        type: 'success',
-        text: `Published all ${publishedCount} items to the live storefront & Discord webhooks.`,
-      });
-    }
+    setFeedback({
+      type: firstErr && publishedCount === 0 ? 'error' : 'success',
+      text: firstErr
+        ? `Published ${publishedCount}/${candidates.length}. Issue: ${firstErr}`
+        : `Published ${publishedCount} item${publishedCount === 1 ? '' : 's'}.`,
+    });
   };
 
-  const handleClearPublished = () => {
-    setQueue((prev) => prev.filter((item) => item.publishStatus !== 'published'));
-  };
-
-  const draftItemsCount = queue.filter((item) => item.publishStatus !== 'published').length;
-
-  const visibleReviewQueue = useMemo(() => {
-    if (!onlyNeedsPrice) return queue;
-    return queue.filter(
-      (item) => item.publishStatus !== 'published' && !String(item.sellingPrice || '').trim()
-    );
-  }, [queue, onlyNeedsPrice]);
-
-  const handlePriceEnterJump = (e, currentQueueId) => {
+  const handlePriceKeyDown = (e, queueId) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    const draftIds = visibleReviewQueue
+    const draftIds = queue
       .filter((it) => it.publishStatus !== 'published')
       .map((it) => it.queueId);
-    const idx = draftIds.indexOf(currentQueueId);
+    const idx = draftIds.indexOf(queueId);
     if (idx !== -1 && idx + 1 < draftIds.length) {
       const nextInput = priceInputRefs.current.get(draftIds[idx + 1]);
-      if (nextInput) {
-        nextInput.focus();
-        nextInput.select?.();
-      }
+      nextInput?.focus();
+      nextInput?.select?.();
     }
   };
 
   return (
     <div
-      className="adm-panel adm-batch-panel"
+      className="adm-panel adm-min-batch"
       role="region"
       aria-label="Quick batch product uploader"
       onPaste={handleZonePaste}
     >
-      <div className="adm-panel-head">
-        <div>
-          <h2>Quick Batch Upload · Express Queue</h2>
-          <p className="adm-muted-note">
-            Drop or select photos (1 item per photo, or multiple photos per item). Drafts auto-save
-            locally while AI prepares titles, descriptions, and specs.
-          </p>
+      {/* Minimal Header */}
+      <div className="adm-min-head">
+        <div className="adm-min-title-group">
+          <h2>Quick Batch</h2>
+          {queue.length > 0 && (
+            <span className="adm-min-count">
+              {summary.total - summary.published} queued · {summary.readyToPublish} ready
+              {summary.inProgress > 0 ? ` · ${summary.inProgress} scanning` : ''}
+            </span>
+          )}
         </div>
-        <button type="button" className="adm-secondary-btn" onClick={onClose}>
-          <X size={16} strokeWidth={1.5} />
-          <span>Close batch</span>
-        </button>
-      </div>
 
-      {/* Mode Switcher + Live Queue Counters */}
-      <div className="adm-batch-steps-bar">
-        <div className="adm-filter-pills" role="tablist" aria-label="Batch workflow step">
+        <div className="adm-min-head-actions">
           <button
             type="button"
-            role="tab"
-            aria-selected={step === 'upload'}
-            className={`adm-filter-pill ${step === 'upload' ? 'is-active' : ''}`}
-            onClick={() => setStep('upload')}
+            className={`adm-min-mode-btn ${uploadMode === 'split' ? 'is-active' : ''}`}
+            onClick={() => setUploadMode('split')}
           >
-            1. Drop / Upload items
+            1 photo = 1 item
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={step === 'price'}
-            className={`adm-filter-pill ${step === 'price' ? 'is-active' : ''}`}
-            onClick={() => setStep('price')}
+            className={`adm-min-mode-btn ${uploadMode === 'gallery' ? 'is-active' : ''}`}
+            onClick={() => setUploadMode('gallery')}
           >
-            2. Price &amp; publish ({draftItemsCount})
+            Gallery
           </button>
-        </div>
-
-        <div className="adm-batch-telemetry">
-          {summary.inProgress > 0 && (
-            <span className="adm-pill adm-pill-pending">
-              <Loader2 size={12} className="adm-spin" />
-              <span>{summary.inProgress} analyzing</span>
-            </span>
-          )}
-          {summary.readyNeedsPrice > 0 && (
-            <span className="adm-pill adm-pill-processing">
-              {summary.readyNeedsPrice} need price
-            </span>
-          )}
-          {summary.readyToPublish > 0 && (
-            <span className="adm-pill adm-pill-confirmed">
-              {summary.readyToPublish} priced &amp; ready
-            </span>
-          )}
-          {summary.published > 0 && (
-            <span className="adm-pill adm-pill-delivered">
-              {summary.published} published
-            </span>
-          )}
+          <button
+            type="button"
+            className={`adm-min-mode-btn ${optionsOpen ? 'is-active' : ''}`}
+            onClick={() => setOptionsOpen((p) => !p)}
+            aria-expanded={optionsOpen}
+          >
+            <SlidersHorizontal size={12} strokeWidth={1.6} /> Options
+          </button>
+          <button type="button" className="adm-min-icon-btn" aria-label="Close" onClick={onClose}>
+            <X size={15} strokeWidth={1.6} />
+          </button>
         </div>
       </div>
 
-      {step === 'upload' ? (
-        <div className="adm-batch-composer">
-          {/* Express vs Gallery Mode Selector */}
-          <div className="adm-batch-mode-row">
-            <div className="adm-filter-pills" role="group" aria-label="Batch upload mode">
-              <button
-                type="button"
-                className={`adm-filter-pill ${uploadMode === 'split' ? 'is-active' : ''}`}
-                onClick={() => setUploadMode('split')}
-              >
-                <Sparkles size={13} strokeWidth={1.6} />
-                <span>Express: Each photo = 1 new item</span>
-              </button>
-              <button
-                type="button"
-                className={`adm-filter-pill ${uploadMode === 'gallery' ? 'is-active' : ''}`}
-                onClick={() => setUploadMode('gallery')}
-              >
-                <Layers size={13} strokeWidth={1.6} />
-                <span>Gallery: Multiple photos + video = 1 item</span>
-              </button>
-            </div>
-
-            {uploadMode === 'gallery' && (
-              <span className="adm-batch-item-tag">Item #{nextCounterRef.current}</span>
-            )}
-          </div>
-
-          {/* Unified Drag & Drop + Paste Zone */}
-          <input
-            ref={dropMediaInputRef}
-            type="file"
-            multiple
-            accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-            className="adm-hidden-file"
-            onChange={handleUnifiedDropFiles}
-          />
-          <div
-            className={`adm-batch-dropzone ${isDragging ? 'is-dragging' : ''}`}
-            role="button"
-            tabIndex={0}
-            aria-label="Drop or select photos and videos"
-            onClick={() => {
-              if (!uploadingAny) dropMediaInputRef.current?.click();
-            }}
-            onKeyDown={(e) => {
-              if ((e.key === 'Enter' || e.key === ' ') && !uploadingAny) {
-                e.preventDefault();
-                dropMediaInputRef.current?.click();
-              }
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleZoneDrop}
-          >
-            <Upload size={22} strokeWidth={1.5} />
-            <strong>
-              {uploadingAny
-                ? uploadStatusText || 'Uploading media...'
-                : uploadMode === 'split'
-                ? 'Drop multiple item photos here — each photo queues automatically!'
-                : `Drop photos & video for Item #${nextCounterRef.current} here`}
-            </strong>
-            <small>
-              Drag &amp; drop, click to pick files, or press Ctrl+V to paste a screenshot.
-            </small>
-            <div className="adm-batch-drop-btns" onClick={(e) => e.stopPropagation()}>
-              <input
-                ref={photoInputRef}
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/webp"
-                className="adm-hidden-file"
-                onChange={handlePhotoFiles}
-              />
-              <button
-                type="button"
-                className="adm-primary-btn"
-                disabled={uploadingAny || (uploadMode === 'gallery' && remainingSlots <= 0)}
-                onClick={() => photoInputRef.current?.click()}
-              >
-                <ImageIcon size={15} strokeWidth={1.5} />
-                <span>
-                  {uploadingPhotos
-                    ? 'Uploading...'
-                    : uploadMode === 'split'
-                    ? 'Select photos (auto-queue all)'
-                    : imageUrls.length > 0
-                    ? `Add more photos (${imageUrls.length}/${MAX_PRODUCT_IMAGES})`
-                    : 'Choose photos'}
-                </span>
-              </button>
-
-              {uploadMode === 'gallery' && (
-                <>
-                  <input
-                    ref={videoInputRef}
-                    type="file"
-                    accept="video/mp4,video/webm,video/quicktime"
-                    className="adm-hidden-file"
-                    onChange={handleVideoFile}
-                  />
-                  <button
-                    type="button"
-                    className="adm-secondary-btn"
-                    disabled={uploadingAny}
-                    onClick={() => videoInputRef.current?.click()}
-                  >
-                    <Video size={15} strokeWidth={1.5} />
-                    <span>{uploadingVideo ? 'Uploading video...' : videoUrl ? 'Replace video' : 'Add video'}</span>
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Optional Paste URL row */}
-          <div className="adm-url-add-group">
-            <input
-              type="url"
-              maxLength={500}
-              placeholder="Or paste https:// photo URL..."
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddPhotoUrl();
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="adm-secondary-btn"
-              disabled={!urlInput.trim() || (uploadMode === 'gallery' && remainingSlots <= 0)}
-              onClick={handleAddPhotoUrl}
-            >
-              <Plus size={15} strokeWidth={1.5} />
-              <span>{uploadMode === 'split' ? 'Queue URL' : 'Add photo URL'}</span>
-            </button>
-          </div>
-
-          {/* Gallery Mode Preview Tiles */}
-          {uploadMode === 'gallery' && imageUrls.length > 0 && (
-            <div className="adm-gallery-grid">
-              {imageUrls.map((url, idx) => (
-                <div
-                  key={`${url}-${idx}`}
-                  className={`adm-gallery-tile ${idx === 0 ? 'is-cover' : ''}`}
-                >
-                  <div className="adm-gallery-thumb">
-                    <img src={url} alt={`Queued item preview ${idx + 1}`} />
-                    {idx === 0 && <span className="adm-cover-tag">Cover</span>}
-                    <button
-                      type="button"
-                      className="adm-tile-remove"
-                      aria-label={`Remove photo ${idx + 1}`}
-                      onClick={() => setImageUrls((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      <X size={13} strokeWidth={1.75} />
-                    </button>
-                  </div>
-                  <div className="adm-gallery-tile-actions">
-                    <button
-                      type="button"
-                      className="adm-mini-btn"
-                      aria-label="Move photo left"
-                      disabled={idx === 0}
-                      onClick={() => {
-                        setImageUrls((prev) => {
-                          const next = [...prev];
-                          const [moved] = next.splice(idx, 1);
-                          next.splice(idx - 1, 0, moved);
-                          return next;
-                        });
-                      }}
-                    >
-                      <ChevronLeft size={14} strokeWidth={1.5} />
-                    </button>
-                    {idx > 0 ? (
-                      <button
-                        type="button"
-                        className="adm-mini-btn adm-mini-cover"
-                        onClick={() => {
-                          setImageUrls((prev) => {
-                            const next = [...prev];
-                            const [picked] = next.splice(idx, 1);
-                            next.unshift(picked);
-                            return next;
-                          });
-                        }}
-                      >
-                        <Star size={12} strokeWidth={1.5} />
-                        <span>Cover</span>
-                      </button>
-                    ) : (
-                      <span className="adm-mini-label">Main</span>
-                    )}
-                    <button
-                      type="button"
-                      className="adm-mini-btn"
-                      aria-label="Move photo right"
-                      disabled={idx === imageUrls.length - 1}
-                      onClick={() => {
-                        setImageUrls((prev) => {
-                          const next = [...prev];
-                          const [moved] = next.splice(idx, 1);
-                          next.splice(idx + 1, 0, moved);
-                          return next;
-                        });
-                      }}
-                    >
-                      <ChevronRight size={14} strokeWidth={1.5} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Gallery Mode Video URL/Preview */}
-          {uploadMode === 'gallery' && (
-            <div className="adm-field">
-              <div className="adm-url-add-group">
-                <input
-                  type="url"
-                  maxLength={500}
-                  placeholder="Optional: paste https:// MP4/WebM video URL..."
-                  value={videoUrl || videoUrlInput}
-                  disabled={uploadingVideo}
-                  onChange={(e) => {
-                    if (videoUrl) setVideoUrl(e.target.value);
-                    else setVideoUrlInput(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !videoUrl) {
-                      e.preventDefault();
-                      handleApplyVideoUrl();
-                    }
-                  }}
-                />
-                {!videoUrl && videoUrlInput.trim() && (
-                  <button
-                    type="button"
-                    className="adm-secondary-btn"
-                    onClick={handleApplyVideoUrl}
-                  >
-                    <Plus size={15} strokeWidth={1.5} />
-                    <span>Attach</span>
-                  </button>
-                )}
-                {videoUrl && (
-                  <button
-                    type="button"
-                    className="adm-secondary-btn adm-danger-ghost"
-                    disabled={uploadingVideo}
-                    onClick={() => {
-                      setVideoUrl('');
-                      setVideoUrlInput('');
-                    }}
-                  >
-                    <X size={15} strokeWidth={1.5} />
-                    <span>Remove</span>
-                  </button>
-                )}
-              </div>
-
-              {videoUrl && (
-                <div className="adm-video-preview-card">
-                  <video
-                    src={videoUrl}
-                    controls
-                    muted
-                    playsInline
-                    preload="metadata"
-                    className="adm-video-player"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Batch Defaults (Category Lock + Stock + Discord) */}
-          <div className="adm-batch-defaults-row">
-            <label className="adm-batch-mini-field">
-              <span>Batch category</span>
+      {/* Collapsible Defaults & URL Paste */}
+      {optionsOpen && (
+        <div className="adm-min-options">
+          <div className="adm-min-options-grid">
+            <label className="adm-field">
+              <span>Default category</span>
               <select
-                className="adm-batch-bulk-select"
                 value={defaultCategoryId}
                 onChange={(e) => setDefaultCategoryId(e.target.value)}
               >
                 <option value="">Auto-detect via AI</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
                   </option>
                 ))}
               </select>
             </label>
-
-            <label className="adm-batch-mini-field">
-              <span>Default stock qty</span>
+            <label className="adm-field">
+              <span>Default stock</span>
               <input
                 type="number"
                 min={0}
@@ -980,594 +464,433 @@ export function QuickBatchUploader({
                 onChange={(e) => setDefaultStock(e.target.value)}
               />
             </label>
-
             <label className="adm-discord-toggle">
               <input
                 type="checkbox"
                 checked={defaultDiscord}
                 onChange={(e) => setDefaultDiscord(e.target.checked)}
               />
-              <span>Post to category Discord webhook when published</span>
+              <span>Post to Discord</span>
             </label>
           </div>
-
-          <div className="adm-batch-cta-bar">
-            {uploadMode === 'gallery' && (
-              <button
-                type="button"
-                className="adm-primary-btn"
-                disabled={uploadingAny}
-                onClick={handleQueueAndNext}
-              >
-                <ScanSearch size={16} strokeWidth={1.5} />
-                <span>
-                  {uploadingAny
-                    ? 'Uploading media...'
-                    : 'Next item \u2192 (Auto-fill in background)'}
-                </span>
-              </button>
-            )}
-
+          <div className="adm-url-add-group">
+            <input
+              type="url"
+              maxLength={500}
+              placeholder="Paste https:// image or video URL..."
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddUrl();
+                }
+              }}
+            />
             <button
               type="button"
-              className={uploadMode === 'split' ? 'adm-primary-btn' : 'adm-secondary-btn'}
-              disabled={uploadingAny}
-              onClick={handleFinishUploading}
+              className="adm-secondary-btn"
+              disabled={!urlInput.trim()}
+              onClick={handleAddUrl}
             >
-              <span>
-                Set prices &amp; publish ({draftItemsCount + (imageUrls.length > 0 ? 1 : 0)})
-              </span>
-              <ArrowRight size={15} strokeWidth={1.5} />
+              <Plus size={14} strokeWidth={1.6} />
+              <span>Add</span>
             </button>
           </div>
+        </div>
+      )}
 
-          {/* Live Compact Background Queue Strip with Inline Quick Price */}
-          {queue.length > 0 && (
-            <div className="adm-batch-live-strip" aria-live="polite">
-              <div className="adm-batch-live-head">
-                <strong>Queued items ({queue.length})</strong>
-                <span className="adm-muted-note">
-                  Enter ₹ price right here or switch to Step 2 when ready.
-                </span>
+      {/* Minimal Drop Zone */}
+      <input
+        ref={dropMediaInputRef}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+        className="adm-hidden-file"
+        onChange={handleDropFiles}
+      />
+      <div
+        className={`adm-min-drop ${isDragging ? 'is-dragging' : ''}`}
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          if (!uploadingAny) dropMediaInputRef.current?.click();
+        }}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && !uploadingAny) {
+            e.preventDefault();
+            dropMediaInputRef.current?.click();
+          }
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleZoneDrop}
+      >
+        <div className="adm-min-drop-copy">
+          {uploadingAny ? (
+            <Loader2 size={18} className="adm-spin" />
+          ) : (
+            <Upload size={18} strokeWidth={1.5} />
+          )}
+          <div>
+            <strong>
+              {uploadingAny
+                ? uploadStatusText || 'Uploading...'
+                : uploadMode === 'split'
+                ? 'Drop or select photos — each queues automatically'
+                : 'Drop photos & video for one item'}
+            </strong>
+            <small>Supports drag-and-drop and Ctrl+V paste</small>
+          </div>
+        </div>
+        <span className="adm-secondary-btn adm-btn-sm">
+          {uploadingAny ? 'Wait...' : 'Browse files'}
+        </span>
+      </div>
+
+      {/* Pending Gallery Preview (Gallery Mode only) */}
+      {(imageUrls.length > 0 || videoUrl) && (
+        <div className="adm-min-gallery-draft">
+          <div className="adm-min-thumbs">
+            {imageUrls.map((url, idx) => (
+              <div key={`${url}-${idx}`} className="adm-min-thumb-chip">
+                <img src={url} alt="" />
+                <button
+                  type="button"
+                  aria-label="Remove photo"
+                  onClick={() => setImageUrls((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  <X size={10} />
+                </button>
               </div>
-              <div className="adm-batch-live-list">
-                {[...queue].reverse().map((item) => {
-                  const isPublished = item.publishStatus === 'published';
-                  return (
-                    <div key={item.queueId} className="adm-batch-live-row">
-                      <img src={item.imageUrls[0]} alt="" className="adm-batch-live-thumb" />
-                      <div className="adm-batch-live-info">
-                        <strong>
-                          #{item.itemNumber} ·{' '}
-                          {item.name
-                            ? item.name
-                            : item.aiStatus === 'failed'
-                            ? 'Needs manual name'
-                            : 'Identifying product...'}
-                        </strong>
-                        <small>
-                          {item.imageUrls.length} photo{item.imageUrls.length === 1 ? '' : 's'}
-                          {item.videoUrl ? ' + video' : ''}
-                          {item.aiStatus === 'ready' && item.brand ? ` · ${item.brand}` : ''}
-                          {item.aiError ? ` · ${item.aiError}` : ''}
-                        </small>
-                      </div>
-                      <div className="adm-batch-inline-right">
-                        {!isPublished && (
-                          <input
-                            type="number"
-                            min={1}
-                            step="any"
-                            className="adm-batch-quick-price"
-                            aria-label={`Quick price for item #${item.itemNumber}`}
-                            placeholder="₹ Price"
-                            value={item.sellingPrice}
-                            onChange={(e) =>
-                              updateQueueItem(item.queueId, {
-                                sellingPrice: e.target.value,
-                                publishError: '',
-                              })
-                            }
-                          />
-                        )}
-                        <span
-                          className={`adm-pill ${
-                            isPublished
-                              ? 'adm-pill-delivered'
-                              : item.aiStatus === 'ready'
-                              ? 'adm-pill-confirmed'
-                              : item.aiStatus === 'failed'
-                              ? 'adm-pill-rejected'
-                              : 'adm-pill-pending'
-                          }`}
-                        >
-                          {isPublished
-                            ? 'Published'
-                            : item.aiStatus === 'ready'
-                            ? item.sellingPrice
-                              ? formatInr(Number(item.sellingPrice))
-                              : 'AI Ready'
-                            : item.aiStatus === 'failed'
-                            ? 'Failed'
-                            : 'Scanning...'}
+            ))}
+            {videoUrl && (
+              <span className="adm-pill">
+                <Video size={12} /> Video attached
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="adm-primary-btn adm-btn-sm"
+            disabled={imageUrls.length === 0 || uploadingAny}
+            onClick={handleQueueGalleryDraft}
+          >
+            <span>Queue item →</span>
+          </button>
+        </div>
+      )}
+
+      {/* Minimal Unified Queue List */}
+      {queue.length > 0 && (
+        <div className="adm-min-list">
+          {queue.map((item) => {
+            const isPublished = item.publishStatus === 'published';
+            const isPublishing = item.publishStatus === 'publishing';
+            const isExpanded = expandedIds.has(item.queueId);
+            const canPublish = isQueueEntryPublishable(item);
+            const selectedCat = categories.find((c) => c.id === item.categoryId);
+            const catHook = webhookByCatId.get(item.categoryId);
+            const lensUrl = buildGoogleLensSearchUrl(item.imageUrls[0]);
+
+            return (
+              <article
+                key={item.queueId}
+                className={`adm-min-item ${isPublished ? 'is-published' : ''}`}
+              >
+                <div className="adm-min-row">
+                  <div className="adm-min-avatar">
+                    <img src={item.imageUrls[0]} alt={item.name || ''} />
+                    {item.imageUrls.length > 1 && (
+                      <span className="adm-min-media-count">{item.imageUrls.length}</span>
+                    )}
+                  </div>
+
+                  <div className="adm-min-info">
+                    <input
+                      type="text"
+                      className="adm-min-name-input"
+                      disabled={isPublished || isPublishing}
+                      maxLength={120}
+                      placeholder={
+                        item.aiStatus === 'analyzing' || item.aiStatus === 'queued'
+                          ? 'Identifying item...'
+                          : 'Product title'
+                      }
+                      value={item.name}
+                      onChange={(e) => updateQueueItem(item.queueId, { name: e.target.value })}
+                    />
+
+                    <div className="adm-min-subline">
+                      <select
+                        className="adm-min-cat-inline"
+                        disabled={isPublished || isPublishing}
+                        value={item.categoryId}
+                        onChange={(e) =>
+                          updateQueueItem(item.queueId, {
+                            categoryId: e.target.value,
+                            categoryLocked: true,
+                          })
+                        }
+                      >
+                        <option value="">Uncategorized</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      {item.aiStatus === 'analyzing' && (
+                        <span>
+                          · <Loader2 size={11} className="adm-spin" /> AI filling
                         </span>
-                        {!isPublished && (
+                      )}
+                      {item.aiStatus === 'failed' && (
+                        <>
+                          <span className="adm-min-status-err">· AI failed</span>
                           <button
                             type="button"
-                            className="adm-mini-btn"
-                            aria-label={`Remove item #${item.itemNumber}`}
-                            onClick={() => removeQueueItem(item.queueId)}
+                            className="adm-min-link-btn"
+                            onClick={() => onRetryAi(item.queueId)}
                           >
-                            <X size={13} strokeWidth={1.6} />
+                            Retry
                           </button>
-                        )}
-                      </div>
+                        </>
+                      )}
+                      {item.publishError && (
+                        <span className="adm-min-status-err">· {item.publishError}</span>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                  </div>
+
+                  <input
+                    ref={(el) => {
+                      if (el) priceInputRefs.current.set(item.queueId, el);
+                      else priceInputRefs.current.delete(item.queueId);
+                    }}
+                    type="number"
+                    min={1}
+                    step="any"
+                    disabled={isPublished || isPublishing}
+                    className={`adm-min-price-input ${
+                      !isPublished && !item.sellingPrice ? 'is-missing' : ''
+                    }`}
+                    placeholder="₹ Price"
+                    aria-label={`Selling price for item #${item.itemNumber}`}
+                    value={item.sellingPrice}
+                    onKeyDown={(e) => handlePriceKeyDown(e, item.queueId)}
+                    onChange={(e) =>
+                      updateQueueItem(item.queueId, {
+                        sellingPrice: e.target.value,
+                        publishError: '',
+                      })
+                    }
+                  />
+
+                  <div className="adm-min-row-actions">
+                    {isPublished ? (
+                      <span className="adm-pill adm-pill-delivered">
+                        <Check size={12} /> Live
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="adm-primary-btn adm-min-pub-btn"
+                          disabled={!canPublish || batchPublishing}
+                          onClick={() => handlePublishOne(item)}
+                        >
+                          {isPublishing ? '...' : 'Publish'}
+                        </button>
+                        <button
+                          type="button"
+                          className="adm-min-icon-btn"
+                          aria-label="Edit details"
+                          onClick={() => toggleExpand(item.queueId)}
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="adm-min-icon-btn"
+                          aria-label="Retry AI"
+                          disabled={
+                            isPublishing ||
+                            item.aiStatus === 'analyzing' ||
+                            item.aiStatus === 'queued'
+                          }
+                          onClick={() => onRetryAi(item.queueId)}
+                        >
+                          <RefreshCw
+                            size={13}
+                            className={item.aiStatus === 'analyzing' ? 'adm-spin' : ''}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          className="adm-min-icon-btn"
+                          disabled={isPublishing}
+                          aria-label={`Remove item #${item.itemNumber}`}
+                          onClick={() => removeQueueItem(item.queueId)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className="adm-min-drawer">
+                    <div className="adm-product-form-grid">
+                      <label className="adm-field">
+                        <span>MRP (₹, opt.)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          step="any"
+                          disabled={isPublished}
+                          value={item.originalPrice}
+                          onChange={(e) =>
+                            updateQueueItem(item.queueId, { originalPrice: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label className="adm-field">
+                        <span>Stock</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          disabled={isPublished}
+                          value={item.stockQuantity}
+                          onChange={(e) =>
+                            updateQueueItem(item.queueId, { stockQuantity: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label className="adm-field">
+                        <span>Brand</span>
+                        <input
+                          type="text"
+                          maxLength={60}
+                          disabled={isPublished}
+                          value={item.brand}
+                          onChange={(e) => updateQueueItem(item.queueId, { brand: e.target.value })}
+                        />
+                      </label>
+                      <label className="adm-field">
+                        <span>SKU</span>
+                        <input
+                          type="text"
+                          maxLength={40}
+                          disabled={isPublished}
+                          value={item.sku}
+                          onChange={(e) =>
+                            updateQueueItem(item.queueId, { sku: e.target.value.toUpperCase() })
+                          }
+                        />
+                      </label>
+                      <label className="adm-field adm-full-span">
+                        <span>Description</span>
+                        <textarea
+                          rows={3}
+                          maxLength={4000}
+                          disabled={isPublished}
+                          value={item.fullDescription}
+                          onChange={(e) =>
+                            updateQueueItem(item.queueId, { fullDescription: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label className="adm-field adm-full-span">
+                        <span>Specifications (one per line)</span>
+                        <textarea
+                          rows={3}
+                          disabled={isPublished}
+                          value={item.specsText}
+                          onChange={(e) =>
+                            updateQueueItem(item.queueId, { specsText: e.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <div className="adm-batch-expanded-foot">
+                      <label className="adm-discord-toggle">
+                        <input
+                          type="checkbox"
+                          disabled={isPublished}
+                          checked={Boolean(item.postToDiscord)}
+                          onChange={(e) =>
+                            updateQueueItem(item.queueId, { postToDiscord: e.target.checked })
+                          }
+                        />
+                        <span>
+                          Discord ({catHook?.is_enabled ? selectedCat?.name || 'On' : 'No webhook'})
+                        </span>
+                      </label>
+                      {lensUrl && (
+                        <a
+                          href={lensUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="adm-secondary-btn adm-btn-sm"
+                        >
+                          <ExternalLink size={12} /> Google Lens
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
-      ) : (
-        /* Stage 2: Fast-Pricing & Publish */
-        <div className="adm-batch-price-stage">
-          <div className="adm-batch-stage-toolbar">
-            <div className="adm-batch-stage-actions">
-              <button
-                type="button"
-                className="adm-secondary-btn"
-                disabled={batchPublishing}
-                onClick={() => setStep('upload')}
-              >
-                <Plus size={15} strokeWidth={1.5} />
-                <span>Add more items</span>
-              </button>
+      )}
 
-              <button
-                type="button"
-                className={`adm-filter-pill ${onlyNeedsPrice ? 'is-active' : ''}`}
-                disabled={batchPublishing}
-                onClick={() => setOnlyNeedsPrice((prev) => !prev)}
-              >
-                <span>Needs price only ({summary.readyNeedsPrice + summary.failed})</span>
-              </button>
-
-              {summary.published > 0 && (
-                <button
-                  type="button"
-                  className="adm-secondary-btn"
-                  disabled={batchPublishing}
-                  onClick={handleClearPublished}
-                >
-                  <span>Clear published ({summary.published})</span>
-                </button>
-              )}
-            </div>
-
+      {/* Minimal Action Footer */}
+      {queue.length > 0 && (
+        <div className="adm-min-foot">
+          <div className="adm-min-foot-utils">
             <button
               type="button"
-              className="adm-primary-btn"
+              className="adm-secondary-btn adm-btn-sm"
               disabled={batchPublishing || summary.readyToPublish === 0}
-              onClick={handlePublishAllPriced}
+              onClick={() => applyBulkMrpMarkup(30)}
             >
-              {batchPublishing ? (
-                <>
-                  <Loader2 size={15} className="adm-spin" />
-                  <span>{batchProgress || 'Publishing...'}</span>
-                </>
-              ) : (
-                <>
-                  <Check size={16} strokeWidth={1.5} />
-                  <span>Publish all priced ({summary.readyToPublish})</span>
-                </>
-              )}
+              +30% MRP
             </button>
+            {summary.published > 0 && (
+              <button
+                type="button"
+                className="adm-secondary-btn adm-btn-sm"
+                disabled={batchPublishing}
+                onClick={() =>
+                  setQueue((prev) => prev.filter((it) => it.publishStatus !== 'published'))
+                }
+              >
+                Clear live ({summary.published})
+              </button>
+            )}
           </div>
 
-          {draftItemsCount > 0 && (
-            <div className="adm-batch-bulk-bar">
-              <div className="adm-batch-bulk-group">
-                <span className="adm-batch-bulk-label">Bulk actions:</span>
-                <select
-                  className="adm-batch-bulk-select"
-                  aria-label="Apply category to all draft items"
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) applyBulkCategory(e.target.value);
-                    e.target.value = '';
-                  }}
-                >
-                  <option value="">Set all category...</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  className="adm-secondary-btn adm-btn-sm"
-                  onClick={() => applyBulkMrpMarkup(25)}
-                >
-                  +25% MRP
-                </button>
-                <button
-                  type="button"
-                  className="adm-secondary-btn adm-btn-sm"
-                  onClick={() => applyBulkMrpMarkup(35)}
-                >
-                  +35% MRP
-                </button>
-
-                <select
-                  className="adm-batch-bulk-select"
-                  aria-label="Set stock on all draft items"
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) applyBulkStock(e.target.value);
-                    e.target.value = '';
-                  }}
-                >
-                  <option value="">Set all stock...</option>
-                  {[1, 2, 3, 5, 10, 20].map((n) => (
-                    <option key={n} value={n}>
-                      Stock: {n}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <span className="adm-batch-price-hint">
-                Tip: Press Enter inside Selling price to jump straight to the next item.
-              </span>
-            </div>
-          )}
-
-          {visibleReviewQueue.length === 0 ? (
-            <div className="adm-gallery-empty">
-              <Layers size={18} strokeWidth={1.5} />
-              <span>
-                {onlyNeedsPrice && queue.length > 0
-                  ? 'All ready items already have a price! Click "Publish all priced" above.'
-                  : 'No items in batch queue yet. Switch to Drop / Upload items to add your first item.'}
-              </span>
-            </div>
-          ) : (
-            <div className="adm-batch-review-list">
-              {visibleReviewQueue.map((item) => {
-                const isPublished = item.publishStatus === 'published';
-                const isPublishing = item.publishStatus === 'publishing';
-                const isExpanded = expandedIds.has(item.queueId);
-                const canPublish = isQueueEntryPublishable(item);
-                const selectedCat = categories.find((c) => c.id === item.categoryId);
-                const catHook = webhookByCatId.get(item.categoryId);
-                const lensUrl = buildGoogleLensSearchUrl(item.imageUrls[0]);
-
-                return (
-                  <article
-                    key={item.queueId}
-                    className={`adm-batch-card ${isPublished ? 'is-published' : ''}`}
-                  >
-                    <div className="adm-batch-card-main">
-                      <div className="adm-batch-card-media">
-                        <img
-                          src={item.imageUrls[0]}
-                          alt={item.name || `Item ${item.itemNumber}`}
-                        />
-                        <span className="adm-batch-media-badge">
-                          {item.imageUrls.length}p{item.videoUrl ? ' + vid' : ''}
-                        </span>
-                      </div>
-
-                      <div className="adm-batch-card-fields">
-                        <div className="adm-batch-card-top">
-                          <div className="adm-batch-card-title-row">
-                            <span className="adm-batch-item-tag">#{item.itemNumber}</span>
-                            <span
-                              className={`adm-pill ${
-                                isPublished
-                                  ? 'adm-pill-delivered'
-                                  : item.aiStatus === 'ready'
-                                  ? 'adm-pill-confirmed'
-                                  : item.aiStatus === 'failed'
-                                  ? 'adm-pill-rejected'
-                                  : 'adm-pill-pending'
-                              }`}
-                            >
-                              {isPublished
-                                ? 'Published'
-                                : item.aiStatus === 'ready'
-                                ? `AI Ready · ${item.aiProvider}`
-                                : item.aiStatus === 'failed'
-                                ? 'AI failed'
-                                : 'AI scanning...'}
-                            </span>
-                            {selectedCat && (
-                              <span className="adm-muted-note">{selectedCat.name}</span>
-                            )}
-                          </div>
-
-                          {!isPublished && (
-                            <div className="adm-batch-card-utils">
-                              <button
-                                type="button"
-                                className="adm-secondary-btn adm-btn-sm"
-                                disabled={
-                                  isPublishing ||
-                                  item.aiStatus === 'analyzing' ||
-                                  item.aiStatus === 'queued'
-                                }
-                                onClick={() => onRetryAi(item.queueId)}
-                              >
-                                <RefreshCw
-                                  size={13}
-                                  strokeWidth={1.5}
-                                  className={item.aiStatus === 'analyzing' ? 'adm-spin' : ''}
-                                />
-                                <span>
-                                  {item.aiStatus === 'analyzing' ? 'Scanning...' : 'Retry AI'}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-secondary-btn adm-btn-sm"
-                                onClick={() => toggleExpand(item.queueId)}
-                              >
-                                {isExpanded ? (
-                                  <ChevronUp size={14} strokeWidth={1.5} />
-                                ) : (
-                                  <ChevronDown size={14} strokeWidth={1.5} />
-                                )}
-                                <span>{isExpanded ? 'Hide info' : 'Edit info & specs'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-secondary-btn adm-btn-sm adm-danger-ghost"
-                                disabled={isPublishing}
-                                aria-label={`Remove item #${item.itemNumber}`}
-                                onClick={() => removeQueueItem(item.queueId)}
-                              >
-                                <Trash2 size={13} strokeWidth={1.5} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {item.aiError && !isPublished && (
-                          <p className="adm-batch-inline-warn">{item.aiError}</p>
-                        )}
-                        {item.publishError && !isPublished && (
-                          <p className="adm-batch-inline-err">{item.publishError}</p>
-                        )}
-
-                        <div className="adm-batch-card-grid">
-                          <label className="adm-field adm-batch-name-field">
-                            <span>Product name</span>
-                            <input
-                              type="text"
-                              disabled={isPublished || isPublishing}
-                              maxLength={120}
-                              placeholder={
-                                item.aiStatus === 'analyzing' || item.aiStatus === 'queued'
-                                  ? 'AI is identifying...'
-                                  : 'Enter product title'
-                              }
-                              value={item.name}
-                              onChange={(e) =>
-                                updateQueueItem(item.queueId, { name: e.target.value })
-                              }
-                            />
-                          </label>
-
-                          <label className="adm-field">
-                            <span>Category</span>
-                            <select
-                              disabled={isPublished || isPublishing}
-                              value={item.categoryId}
-                              onChange={(e) =>
-                                updateQueueItem(item.queueId, {
-                                  categoryId: e.target.value,
-                                  categoryLocked: true,
-                                })
-                              }
-                            >
-                              <option value="">Uncategorized</option>
-                              {categories.map((cat) => (
-                                <option key={cat.id} value={cat.id}>
-                                  {cat.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-
-                          <label
-                            className={`adm-field adm-batch-price-field ${
-                              !isPublished && !item.sellingPrice ? 'is-needed' : ''
-                            }`}
-                          >
-                            <span>Selling price (₹ INR) *</span>
-                            <input
-                              ref={(el) => {
-                                if (el) priceInputRefs.current.set(item.queueId, el);
-                                else priceInputRefs.current.delete(item.queueId);
-                              }}
-                              type="number"
-                              disabled={isPublished || isPublishing}
-                              min={1}
-                              step="any"
-                              placeholder="Enter ₹ amount"
-                              value={item.sellingPrice}
-                              onKeyDown={(e) => handlePriceEnterJump(e, item.queueId)}
-                              onChange={(e) =>
-                                updateQueueItem(item.queueId, {
-                                  sellingPrice: e.target.value,
-                                  publishError: '',
-                                })
-                              }
-                            />
-                          </label>
-
-                          <label className="adm-field">
-                            <span>MRP (₹, opt.)</span>
-                            <input
-                              type="number"
-                              disabled={isPublished || isPublishing}
-                              min={1}
-                              step="any"
-                              placeholder="Optional"
-                              value={item.originalPrice}
-                              onChange={(e) =>
-                                updateQueueItem(item.queueId, { originalPrice: e.target.value })
-                              }
-                            />
-                          </label>
-
-                          <label className="adm-field adm-batch-stock-field">
-                            <span>Stock</span>
-                            <input
-                              type="number"
-                              disabled={isPublished || isPublishing}
-                              min={0}
-                              max={100000}
-                              value={item.stockQuantity}
-                              onChange={(e) =>
-                                updateQueueItem(item.queueId, { stockQuantity: e.target.value })
-                              }
-                            />
-                          </label>
-
-                          {!isPublished && (
-                            <div className="adm-batch-publish-cell">
-                              <button
-                                type="button"
-                                className="adm-primary-btn adm-batch-one-btn"
-                                disabled={!canPublish || batchPublishing}
-                                onClick={() => handlePublishOne(item)}
-                              >
-                                <Check size={14} strokeWidth={1.5} />
-                                <span>{isPublishing ? 'Saving...' : 'Publish'}</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {isExpanded && (
-                          <div className="adm-batch-expanded">
-                            <div className="adm-product-form-grid">
-                              <label className="adm-field">
-                                <span>Brand</span>
-                                <input
-                                  type="text"
-                                  disabled={isPublished}
-                                  maxLength={60}
-                                  value={item.brand}
-                                  onChange={(e) =>
-                                    updateQueueItem(item.queueId, { brand: e.target.value })
-                                  }
-                                />
-                              </label>
-
-                              <label className="adm-field">
-                                <span>SKU</span>
-                                <input
-                                  type="text"
-                                  disabled={isPublished}
-                                  maxLength={40}
-                                  value={item.sku}
-                                  onChange={(e) =>
-                                    updateQueueItem(item.queueId, {
-                                      sku: e.target.value.toUpperCase(),
-                                    })
-                                  }
-                                />
-                              </label>
-
-                              <label className="adm-field adm-full-span">
-                                <span>Short subtitle</span>
-                                <input
-                                  type="text"
-                                  disabled={isPublished}
-                                  maxLength={260}
-                                  value={item.shortDescription}
-                                  onChange={(e) =>
-                                    updateQueueItem(item.queueId, {
-                                      shortDescription: e.target.value,
-                                    })
-                                  }
-                                />
-                              </label>
-
-                              <label className="adm-field adm-full-span">
-                                <span>Full description</span>
-                                <textarea
-                                  rows={5}
-                                  disabled={isPublished}
-                                  maxLength={4000}
-                                  value={item.fullDescription}
-                                  onChange={(e) =>
-                                    updateQueueItem(item.queueId, {
-                                      fullDescription: e.target.value,
-                                    })
-                                  }
-                                />
-                              </label>
-
-                              <label className="adm-field adm-full-span">
-                                <span>Key specifications (one per line)</span>
-                                <textarea
-                                  rows={5}
-                                  disabled={isPublished}
-                                  value={item.specsText}
-                                  onChange={(e) =>
-                                    updateQueueItem(item.queueId, { specsText: e.target.value })
-                                  }
-                                />
-                              </label>
-                            </div>
-
-                            <div className="adm-batch-expanded-foot">
-                              <label className="adm-discord-toggle">
-                                <input
-                                  type="checkbox"
-                                  disabled={isPublished}
-                                  checked={Boolean(item.postToDiscord)}
-                                  onChange={(e) =>
-                                    updateQueueItem(item.queueId, {
-                                      postToDiscord: e.target.checked,
-                                    })
-                                  }
-                                />
-                                <span>
-                                  Post to Discord (
-                                  {catHook?.is_enabled && catHook?.webhook_url
-                                    ? `${selectedCat?.name || 'Category'} webhook ready`
-                                    : 'no active webhook'}
-                                  )
-                                </span>
-                              </label>
-
-                              {lensUrl && (
-                                <a
-                                  href={lensUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="adm-secondary-btn adm-btn-sm"
-                                >
-                                  <ExternalLink size={13} strokeWidth={1.5} />
-                                  <span>Open in Google Lens</span>
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+          <button
+            type="button"
+            className="adm-primary-btn"
+            disabled={batchPublishing || summary.readyToPublish === 0}
+            onClick={handlePublishAll}
+          >
+            <Check size={15} strokeWidth={1.6} />
+            <span>
+              {batchPublishing
+                ? `Publishing ${batchProgress}`
+                : `Publish all (${summary.readyToPublish})`}
+            </span>
+          </button>
         </div>
       )}
     </div>
