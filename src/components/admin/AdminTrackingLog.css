@@ -1,0 +1,347 @@
+.adm-log-shell {
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 3, 5, 0.78);
+  overflow: hidden;
+}
+
+.adm-log-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.adm-log-status-metrics {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: rgba(255, 232, 235, 0.78);
+}
+
+.adm-log-status-metrics strong {
+  color: #fff6f7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.adm-log-live-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #86efac;
+}
+
+.adm-log-live-dot::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.75);
+}
+
+.adm-log-active-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(214, 164, 106, 0.08);
+  font-size: 0.78rem;
+  color: #fde68a;
+}
+
+.adm-log-header-row {
+  display: grid;
+  grid-template-columns: 122px 86px minmax(150px, 1.05fr) minmax(110px, 0.8fr) minmax(220px, 1.7fr) 92px 86px;
+  gap: 0.65rem;
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 232, 235, 0.56);
+}
+
+.adm-log-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.adm-log-entry {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background-color 0.15s ease;
+}
+
+.adm-log-entry:last-child {
+  border-bottom: none;
+}
+
+.adm-log-entry:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.adm-log-entry.is-expanded {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.adm-log-row-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0.62rem 1rem;
+  display: grid;
+  grid-template-columns: 122px 86px minmax(150px, 1.05fr) minmax(110px, 0.8fr) minmax(220px, 1.7fr) 92px 86px;
+  gap: 0.65rem;
+  align-items: center;
+  font-size: 0.81rem;
+}
+
+.adm-log-ts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-log-ts strong {
+  font-size: 0.78rem;
+  color: #f8e4e6;
+  font-weight: 600;
+}
+
+.adm-log-ts small {
+  font-size: 0.69rem;
+  color: rgba(255, 224, 228, 0.56);
+}
+
+.adm-log-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  width: fit-content;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f1dce0;
+}
+
+.adm-log-level.is-order {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(74, 222, 128, 0.48);
+  color: #bbf7d0;
+}
+
+.adm-log-level.is-checkout {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+
+.adm-log-level.is-bag {
+  background: rgba(236, 72, 153, 0.18);
+  border-color: rgba(244, 114, 182, 0.45);
+  color: #fbcfe8;
+}
+
+.adm-log-level.is-view {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(125, 211, 252, 0.35);
+  color: #bae6fd;
+}
+
+.adm-log-level.is-media {
+  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(192, 132, 252, 0.35);
+  color: #e9d5ff;
+}
+
+.adm-log-level.is-support {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(251, 146, 60, 0.42);
+  color: #fed7aa;
+}
+
+.adm-log-level.is-filter,
+.adm-log-level.is-page {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 232, 235, 0.78);
+}
+
+.adm-log-actor,
+.adm-log-target,
+.adm-log-loc {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.adm-log-actor strong,
+.adm-log-target strong,
+.adm-log-loc strong {
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-log-actor small,
+.adm-log-target small,
+.adm-log-loc small {
+  font-size: 0.71rem;
+  color: rgba(255, 228, 232, 0.64);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-log-session {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  color: #e2c5c9;
+}
+
+.adm-log-dwell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  color: rgba(255, 232, 235, 0.8);
+}
+
+.adm-log-payload {
+  padding: 0.75rem 1rem 0.9rem;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.adm-log-payload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 0.55rem 0.85rem;
+  font-size: 0.76rem;
+}
+
+.adm-log-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.adm-log-kv span {
+  font-size: 0.67rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255, 225, 229, 0.52);
+}
+
+.adm-log-kv code,
+.adm-log-kv strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  color: #f8e9eb;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.adm-log-payload-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.adm-log-loadmore {
+  padding: 0.8rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 0.78rem;
+  color: rgba(255, 232, 235, 0.72);
+}
+
+@media (max-width: 960px) {
+  .adm-log-header-row {
+    display: none;
+  }
+
+  .adm-log-row-btn {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'ts level'
+      'target target'
+      'actor loc'
+      'session dwell';
+    gap: 0.35rem 0.65rem;
+    padding: 0.72rem 0.85rem;
+    align-items: start;
+  }
+
+  .adm-log-ts {
+    grid-area: ts;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.45rem;
+  }
+
+  .adm-log-level {
+    grid-area: level;
+    justify-self: end;
+  }
+
+  .adm-log-target {
+    grid-area: target;
+  }
+
+  .adm-log-actor {
+    grid-area: actor;
+  }
+
+  .adm-log-loc {
+    grid-area: loc;
+    text-align: right;
+  }
+
+  .adm-log-session {
+    grid-area: session;
+  }
+
+  .adm-log-dwell {
+    grid-area: dwell;
+  }
+}

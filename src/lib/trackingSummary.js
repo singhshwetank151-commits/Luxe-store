@@ -737,3 +737,180 @@ export function buildTrackingCsv(people = []) {
 
   return [headers.map(csvEscapeCell).join(','), ...rows].join('\n');
 }
+
+const LOG_EVENT_META = {
+  order_submitted: { level: 'ORDER', label: 'Submitted order' },
+  checkout_start: { level: 'CHECKOUT', label: 'Started checkout' },
+  add_to_cart: { level: 'BAG', label: 'Added to bag' },
+  product_view: { level: 'VIEW', label: 'Viewed product' },
+  lookbook_focus: { level: 'VIEW', label: 'Lingered in showcase' },
+  media_interact: { level: 'MEDIA', label: 'Inspected media' },
+  support_click: { level: 'SUPPORT', label: 'Clicked support' },
+  filter_change: { level: 'FILTER', label: 'Applied filter' },
+  page_view: { level: 'PAGE', label: 'Visited page' },
+};
+
+function summarizeLogMetadata(meta = {}) {
+  if (!meta || typeof meta !== 'object') return '';
+  const parts = [];
+  if (meta.slide_index && meta.total_slides) {
+    parts.push(
+      `${meta.media_type === 'video' ? 'Video' : 'Slide'} ${meta.slide_index}/${meta.total_slides}`
+    );
+  }
+  if (meta.channel) parts.push(`Channel: ${meta.channel}`);
+  if (meta.amount) parts.push(`Amount: INR ${meta.amount}`);
+  if (meta.items_count) parts.push(`${meta.items_count} items`);
+  if (meta.route) parts.push(`Route: /${meta.route === 'home' ? '' : meta.route}`);
+  if (meta.value && !parts.length) parts.push(String(meta.value));
+  return parts.join(' · ');
+}
+
+/**
+ * Normalizes raw product_views events into an unaggregated, newest-first chronological log stream.
+ */
+export function normalizeTrackingLogEntries(rows = [], clientsById = new Map()) {
+  const list = Array.isArray(rows) ? rows : [];
+  const entries = [];
+
+  for (let i = 0; i < list.length; i += 1) {
+    const row = list[i];
+    if (!row) continue;
+
+    const eventType = String(row.event_type || 'product_view').trim() || 'product_view';
+    const eventInfo = LOG_EVENT_META[eventType] || {
+      level: 'EVENT',
+      label: eventType.replace(/_/g, ' '),
+    };
+
+    const clientProfile = row.user_id ? clientsById.get(row.user_id) : null;
+    const isIdentified = Boolean(row.user_id || row.viewer_email || clientProfile);
+    const actorName =
+      clientProfile?.full_name ||
+      row.viewer_name ||
+      (row.viewer_email ? row.viewer_email.split('@')[0] : getShortGuestLabel(row.visitor_id));
+    const actorEmail = clientProfile?.email || row.viewer_email || '';
+    const actorPhone = clientProfile?.phone || '';
+    const actorKey = getPersonIdentityKey(row);
+
+    const city = String(row.visitor_city || '').trim();
+    const region = String(row.visitor_region || '').trim();
+    const country = String(row.visitor_country || '').trim();
+    const locationLabel = formatLocationLabel(city, region, country);
+
+    const entryRaw =
+      row.entry_referrer && row.entry_referrer !== 'internal'
+        ? row.entry_referrer
+        : row.referrer_host && row.referrer_host !== 'internal'
+          ? row.referrer_host
+          : 'direct';
+    const sourceLabel = formatTrafficSourceLabel(entryRaw, row.utm_source);
+    const utmSummary = [row.utm_source, row.utm_medium, row.utm_campaign].filter(Boolean).join(' / ');
+
+    const viewedAt = row.viewed_at || '';
+    const timestampMs = viewedAt ? new Date(viewedAt).getTime() || 0 : 0;
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    const sessionId = String(row.session_id || '').trim();
+    const visitorId = String(row.visitor_id || '').trim();
+    const sessionShort = (sessionId || visitorId || 'anon').replace(/^s_|^v_/i, '').slice(0, 8).toUpperCase();
+
+    entries.push({
+      id: row.id || `log-${i}-${timestampMs}`,
+      viewedAt,
+      timestampMs,
+      eventType,
+      level: eventInfo.level,
+      eventLabel: eventInfo.label,
+      actorKey,
+      actorName,
+      actorEmail,
+      actorPhone,
+      isIdentified,
+      visitorId,
+      sessionId,
+      sessionShort,
+      city,
+      region,
+      country,
+      locationLabel,
+      productId: row.product_id || '',
+      productSlug: row.product_slug || '',
+      targetTitle: row.product_title || getReadablePageName(row.page_path, 'Storefront'),
+      productPrice: Number(row.product_price) || 0,
+      pagePath: row.page_path || '',
+      durationSeconds: Math.max(0, Number(row.duration_seconds) || 0),
+      deviceType: row.device_type || 'desktop',
+      osName: row.os_name || '',
+      browserName: row.browser_name || '',
+      screenSize: row.screen_size || '',
+      timezoneName: row.timezone_name || '',
+      languageCode: row.language_code || '',
+      referrerHost: entryRaw,
+      sourceLabel,
+      utmSummary,
+      metadata: meta,
+      detailSummary: summarizeLogMetadata(meta),
+    });
+  }
+
+  entries.sort((a, b) => b.timestampMs - a.timestampMs);
+  return entries;
+}
+
+export function buildTrackingLogCsv(logEntries = []) {
+  const headers = [
+    'Timestamp (ISO)',
+    'Level',
+    'Event Type',
+    'Action',
+    'Actor',
+    'Email',
+    'Account Type',
+    'City',
+    'Region',
+    'Country',
+    'Session ID',
+    'Visitor ID',
+    'Target / Item',
+    'Price (INR)',
+    'Page Path',
+    'Dwell (sec)',
+    'Device',
+    'OS',
+    'Browser',
+    'Source',
+    'UTM',
+    'Details',
+  ];
+
+  const rows = (Array.isArray(logEntries) ? logEntries : []).map((entry) =>
+    [
+      entry.viewedAt || '',
+      entry.level || 'EVENT',
+      entry.eventType || '',
+      entry.eventLabel || '',
+      entry.actorName || '',
+      entry.actorEmail || '',
+      entry.isIdentified ? 'Signed-in Client' : 'Guest Visitor',
+      entry.city || '',
+      entry.region || '',
+      entry.country || '',
+      entry.sessionId || '',
+      entry.visitorId || '',
+      entry.targetTitle || '',
+      entry.productPrice > 0 ? entry.productPrice : '',
+      entry.pagePath || '',
+      entry.durationSeconds || 0,
+      entry.deviceType || '',
+      entry.osName || '',
+      entry.browserName || '',
+      entry.sourceLabel || '',
+      entry.utmSummary || '',
+      entry.detailSummary || '',
+    ]
+      .map(csvEscapeCell)
+      .join(',')
+  );
+
+  return [headers.map(csvEscapeCell).join(','), ...rows].join('\n');
+}
