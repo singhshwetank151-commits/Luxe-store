@@ -6,7 +6,9 @@ import {
   MAX_PROOF_FILE_BYTES,
   MAX_VIDEO_FILE_BYTES,
   normalizeLensAutofillResult,
+  sanitizePlainText,
   slugifyProductName,
+  validateCategoryInput,
   validateProductInput,
   withNetworkGuard,
 } from './security';
@@ -311,4 +313,86 @@ export async function createCatalogProductRecord(draft) {
     photoCount: d.imageUrls.length,
     discordNote,
   };
+}
+
+export async function createAdminCategory(input, existingCategories = []) {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+
+  const validated = validateCategoryInput(input, existingCategories);
+  if (!validated.ok) {
+    return { ok: false, error: validated.error };
+  }
+
+  const { data, error } = await withNetworkGuard(
+    supabase
+      .from('categories')
+      .insert(validated.data)
+      .select('id, name, slug, description, display_order, is_active')
+      .single(),
+    15000
+  );
+
+  if (error || !data?.id) {
+    return {
+      ok: false,
+      error: error?.message || 'Could not create category.',
+    };
+  }
+
+  return { ok: true, category: data };
+}
+
+export async function toggleAdminCategoryActive(categoryId, nextActive) {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+  const cleanId = sanitizePlainText(categoryId, 64);
+  if (!cleanId) {
+    return { ok: false, error: 'Category ID is required.' };
+  }
+
+  const { data, error } = await withNetworkGuard(
+    supabase
+      .from('categories')
+      .update({ is_active: Boolean(nextActive) })
+      .eq('id', cleanId)
+      .select('id, name, slug, description, display_order, is_active')
+      .single(),
+    15000
+  );
+
+  if (error || !data?.id) {
+    return {
+      ok: false,
+      error: error?.message || 'Could not update category visibility.',
+    };
+  }
+
+  return { ok: true, category: data };
+}
+
+export async function deleteAdminCategory(categoryId) {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+  const cleanId = sanitizePlainText(categoryId, 64);
+  if (!cleanId) {
+    return { ok: false, error: 'Category ID is required.' };
+  }
+
+  const { error } = await withNetworkGuard(
+    supabase.from('categories').delete().eq('id', cleanId),
+    15000
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      error: error.message || 'Could not delete category.',
+    };
+  }
+
+  return { ok: true };
 }

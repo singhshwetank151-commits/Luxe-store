@@ -909,4 +909,81 @@ export function validateDiscordWebhookInput({ categoryId, webhookUrl, isEnabled 
   };
 }
 
+export function validateCategoryInput(
+  { name, slug = '', description = '', displayOrder = '', isActive = true } = {},
+  existingCategories = []
+) {
+  const cleanName = sanitizePlainText(name, 50);
+  if (!cleanName || cleanName.length < 2) {
+    return {
+      ok: false,
+      error: 'Category name must be between 2 and 50 characters.',
+    };
+  }
+
+  const rawSlugSource = sanitizePlainText(slug, 64) || cleanName;
+  const cleanSlug = slugifyProductName(rawSlugSource);
+  if (!cleanSlug || cleanSlug.length < 2) {
+    return {
+      ok: false,
+      error: 'Category slug must contain at least 2 letters or numbers.',
+    };
+  }
+  if (cleanSlug === 'all') {
+    return {
+      ok: false,
+      error: 'The slug "all" is reserved for the full catalog view.',
+    };
+  }
+
+  const nameLower = cleanName.toLowerCase();
+  const duplicate = (Array.isArray(existingCategories) ? existingCategories : []).find(
+    (cat) =>
+      String(cat?.slug || '').trim().toLowerCase() === cleanSlug ||
+      String(cat?.name || '').trim().toLowerCase() === nameLower
+  );
+  if (duplicate) {
+    return {
+      ok: false,
+      error: `Category "${duplicate.name || cleanName}" already exists.`,
+    };
+  }
+
+  const cleanDescription = sanitizePlainText(description, 240);
+
+  let resolvedOrder;
+  const orderText = String(displayOrder ?? '').trim();
+  if (orderText === '') {
+    const maxOrder = (Array.isArray(existingCategories) ? existingCategories : []).reduce(
+      (max, cat) => {
+        const val = Number(cat?.display_order);
+        return Number.isFinite(val) && val > max ? val : max;
+      },
+      0
+    );
+    resolvedOrder = Math.min(999, maxOrder + 1);
+  } else {
+    const parsedOrder = Number(orderText);
+    if (!Number.isInteger(parsedOrder) || parsedOrder < 0 || parsedOrder > 999) {
+      return {
+        ok: false,
+        error: 'Display order must be a whole number between 0 and 999.',
+      };
+    }
+    resolvedOrder = parsedOrder;
+  }
+
+  return {
+    ok: true,
+    data: {
+      name: cleanName,
+      slug: cleanSlug,
+      description: cleanDescription || null,
+      display_order: resolvedOrder,
+      is_active: Boolean(isActive),
+    },
+  };
+}
+
+
 

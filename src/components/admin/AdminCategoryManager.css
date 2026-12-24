@@ -1,0 +1,262 @@
+.adm-cat-manager {
+  margin: 0.25rem 0 1.25rem;
+  padding: 1.15rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 4, 7, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.adm-cat-manager-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.adm-cat-manager-title {
+  margin: 0.2rem 0 0.15rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 1.08rem;
+  font-weight: 500;
+  color: #fff6f7;
+}
+
+.adm-cat-manager-sub {
+  margin: 0;
+  font-size: 0.82rem;
+  color: rgba(255, 232, 235, 0.72);
+}
+
+.adm-cat-manager-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.95fr) minmax(320px, 1.25fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.adm-cat-create-card,
+.adm-cat-list-card {
+  padding: 1rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.adm-cat-section-heading {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #f6dde0;
+}
+
+.adm-cat-form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.adm-cat-field-wide {
+  grid-column: 1 / -1;
+}
+
+.adm-cat-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  color: rgba(255, 236, 238, 0.88);
+  cursor: pointer;
+}
+
+.adm-cat-checkbox input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #d6a46a;
+}
+
+.adm-cat-create-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding-top: 0.25rem;
+}
+
+.adm-cat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-height: 430px;
+  overflow-y: auto;
+}
+
+.adm-cat-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.adm-cat-row.is-inactive {
+  opacity: 0.72;
+}
+
+.adm-cat-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.adm-cat-row-titleline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.adm-cat-row-titleline strong {
+  font-size: 0.94rem;
+  color: #fff;
+}
+
+.adm-cat-status-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.adm-cat-status-badge.is-active {
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.adm-cat-status-badge.is-hidden {
+  background: rgba(248, 113, 113, 0.14);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+}
+
+.adm-cat-row-desc {
+  margin: 0.15rem 0 0;
+  font-size: 0.79rem;
+  color: rgba(255, 230, 234, 0.72);
+  line-height: 1.4;
+}
+
+.adm-cat-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.adm-cat-btn-sm {
+  padding: 0.42rem 0.7rem;
+  font-size: 0.78rem;
+}
+
+.adm-cat-btn-danger {
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+}
+
+.adm-cat-btn-danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.22);
+  border-color: rgba(248, 113, 113, 0.7);
+}
+
+.adm-cat-confirm-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 9px;
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  max-width: 245px;
+}
+
+.adm-cat-confirm-msg {
+  font-size: 0.76rem;
+  color: #fee2e2;
+  text-align: right;
+  line-height: 1.35;
+}
+
+.adm-cat-confirm-btns {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.adm-cat-confirm-del {
+  background: #b91c1c;
+  color: #fff;
+  border-color: #ef4444;
+}
+
+.adm-cat-empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: rgba(255, 232, 235, 0.72);
+}
+
+@media (max-width: 900px) {
+  .adm-cat-manager-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .adm-cat-manager {
+    padding: 0.9rem;
+  }
+  .adm-cat-form-fields {
+    grid-template-columns: 1fr;
+  }
+  .adm-cat-row {
+    flex-direction: column;
+  }
+  .adm-cat-row-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .adm-cat-confirm-box {
+    align-items: flex-start;
+    max-width: 100%;
+    width: 100%;
+  }
+  .adm-cat-confirm-msg {
+    text-align: left;
+  }
+}

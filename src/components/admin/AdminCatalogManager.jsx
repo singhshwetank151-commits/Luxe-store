@@ -44,6 +44,7 @@ import {
   uploadProductVideoToStorage,
 } from '../../lib/adminCatalogActions';
 import { supabase } from '../../lib/supabase';
+import { AdminCategoryManager } from './AdminCategoryManager';
 import {
   MAX_PRODUCT_IMAGES,
   buildGoogleLensSearchUrl,
@@ -1543,6 +1544,8 @@ export function AdminCatalogManager({
     );
   };
 
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+
   const catalogStats = useMemo(
     () => summarizeAdminCatalog(products, productViews, inventoryTransactions),
     [products, productViews, inventoryTransactions]
@@ -1704,11 +1707,35 @@ export function AdminCatalogManager({
           <span>Add product</span>
         </button>
 
+        <button
+          type="button"
+          className="adm-secondary-btn"
+          onClick={() => setCategoriesOpen((prev) => !prev)}
+        >
+          <Layers size={15} strokeWidth={1.5} />
+          <span>
+            {categoriesOpen
+              ? 'Hide categories'
+              : `Manage categories (${categories.length})`}
+          </span>
+        </button>
+
         <button type="button" className="adm-secondary-btn" onClick={handleExportInventoryCsv}>
           <Download size={15} strokeWidth={1.5} />
           <span>Export CSV</span>
         </button>
       </div>
+
+      {categoriesOpen && (
+        <AdminCategoryManager
+          categories={categories}
+          products={products}
+          webhookByCatId={webhookByCatId}
+          onCatalogUpdated={onUpdated}
+          onClose={() => setCategoriesOpen(false)}
+          setFeedback={setFeedback}
+        />
+      )}
 
       {batchOpen && (
         <QuickBatchUploader
