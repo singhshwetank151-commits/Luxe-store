@@ -1501,6 +1501,31 @@ body,
   border-top: 1px solid var(--border-hairline);
   font-size: 12px;
   color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.luxe-footer-alerts-pill {
+  border: 1px solid rgba(255, 224, 178, 0.34);
+  background: rgba(255, 240, 220, 0.08);
+  color: #ffe8c2;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.luxe-footer-alerts-pill:hover {
+  background: rgba(255, 240, 220, 0.16);
+  border-color: rgba(255, 224, 178, 0.65);
 }
 
 @media (max-width: 1023px) {

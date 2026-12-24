@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bell,
   Check,
   CheckCircle2,
   ClipboardList,
@@ -43,6 +44,7 @@ import {
 } from '../lib/security';
 import { AdminCatalogManager } from './admin/AdminCatalogManager';
 import { AdminClientsPanel } from './admin/AdminClientsPanel';
+import { AdminNotificationsPanel } from './admin/AdminNotificationsPanel';
 import { AdminStoreSettings } from './admin/AdminStoreSettings';
 import { AdminTrackingPanel } from './admin/AdminTrackingPanel';
 import { mergeCartRecords } from '../lib/clientDossiers';
@@ -84,6 +86,7 @@ const TABS = [
   { id: 'verifications', label: 'UPI Proofs', icon: ShieldCheck },
   { id: 'tracking', label: 'Tracking', icon: Eye },
   { id: 'catalog', label: 'Products & Stock', icon: Package },
+  { id: 'notifications', label: 'Push & Cookies', icon: Bell },
   { id: 'settings', label: 'Store & Webhooks', icon: Settings },
   { id: 'audit', label: 'Clients & Carts', icon: Users },
 ];
@@ -331,6 +334,9 @@ export function AdminPanel() {
   const [clientAddresses, setClientAddresses] = useState([]);
   const [visitorCartRows, setVisitorCartRows] = useState([]);
   const [dbCartRows, setDbCartRows] = useState([]);
+  const [pushSubscriptions, setPushSubscriptions] = useState([]);
+  const [pushCampaigns, setPushCampaigns] = useState([]);
+  const [cookieConsents, setCookieConsents] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [productViews, setProductViews] = useState([]);
   const [trackingSetupNeeded, setTrackingSetupNeeded] = useState(false);
@@ -500,6 +506,9 @@ export function AdminPanel() {
           addressesRes,
           visitorCartsRes,
           cartsRes,
+          pushSubsRes,
+          pushCampaignsRes,
+          cookieConsentsRes,
         ] = await withNetworkGuard(
           Promise.all([
             supabase.rpc('admin_get_dashboard_analytics'),
@@ -580,6 +589,21 @@ export function AdminPanel() {
               .select('id, user_id, updated_at, cart_items(id, product_id, quantity, updated_at)')
               .order('updated_at', { ascending: false })
               .limit(300),
+            supabase
+              .from('push_subscriptions')
+              .select('id, visitor_id, user_id, browser_name, os_name, city, is_active, created_at, updated_at')
+              .order('updated_at', { ascending: false })
+              .limit(300),
+            supabase
+              .from('push_campaigns')
+              .select('id, title, body, target_url, audience, audience_city, sent_count, failed_count, created_at')
+              .order('created_at', { ascending: false })
+              .limit(50),
+            supabase
+              .from('cookie_consents')
+              .select('visitor_id, user_id, essential, analytics, marketing, consent_version, city, updated_at')
+              .order('updated_at', { ascending: false })
+              .limit(200),
           ]),
           15000
         );
@@ -618,6 +642,15 @@ export function AdminPanel() {
         }
         if (cartsRes && !cartsRes.error && Array.isArray(cartsRes.data)) {
           setDbCartRows(cartsRes.data);
+        }
+        if (pushSubsRes && !pushSubsRes.error && Array.isArray(pushSubsRes.data)) {
+          setPushSubscriptions(pushSubsRes.data);
+        }
+        if (pushCampaignsRes && !pushCampaignsRes.error && Array.isArray(pushCampaignsRes.data)) {
+          setPushCampaigns(pushCampaignsRes.data);
+        }
+        if (cookieConsentsRes && !cookieConsentsRes.error && Array.isArray(cookieConsentsRes.data)) {
+          setCookieConsents(cookieConsentsRes.data);
         }
 
         if (viewsRes.error) {
@@ -1703,7 +1736,20 @@ export function AdminPanel() {
           />
         )}
 
-        {/* TAB 5: STORE & UPI SETTINGS */}
+        {/* TAB 5: CHROME PUSH NOTIFICATIONS & COOKIES */}
+        {activeTab === 'notifications' && (
+          <AdminNotificationsPanel
+            pushSubscriptions={pushSubscriptions}
+            pushCampaigns={pushCampaigns}
+            cookieConsents={cookieConsents}
+            clients={clients}
+            products={adminProducts}
+            onUpdated={triggerRefresh}
+            setFeedback={setFeedback}
+          />
+        )}
+
+        {/* TAB 6: STORE & UPI SETTINGS */}
         {activeTab === 'settings' && (
           <AdminStoreSettings
             key={storeSettings?.id || 'default-settings'}

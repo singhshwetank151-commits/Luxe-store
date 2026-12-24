@@ -1,4 +1,11 @@
 import { isSupabaseConfigured, supabase } from './supabase.js';
+import {
+  VISITOR_COOKIE_NAME,
+  getCookie,
+  isAnalyticsTrackingPermitted,
+  readCookieConsent,
+  setCookie,
+} from './cookies.js';
 import { parseUserAgentDetails } from './trackingSummary.js';
 
 export { parseUserAgentDetails };
@@ -38,14 +45,23 @@ function generateRandomId(prefix) {
 
 export function getOrCreateVisitorId() {
   if (memoryVisitorId) return memoryVisitorId;
+  const allowAnalyticsCookie = Boolean(readCookieConsent()?.analytics);
   try {
-    const existing = window.localStorage.getItem(VISITOR_STORAGE_KEY);
+    const cookieVal = getCookie(VISITOR_COOKIE_NAME);
+    const localVal = window.localStorage.getItem(VISITOR_STORAGE_KEY);
+    const existing = cookieVal || localVal;
     if (existing && /^v_[a-z0-9]{8,40}$/i.test(existing)) {
       memoryVisitorId = existing;
+      if (allowAnalyticsCookie && !cookieVal) {
+        setCookie(VISITOR_COOKIE_NAME, existing, { days: 180 });
+      }
       return existing;
     }
     const created = generateRandomId('v');
     window.localStorage.setItem(VISITOR_STORAGE_KEY, created);
+    if (allowAnalyticsCookie) {
+      setCookie(VISITOR_COOKIE_NAME, created, { days: 180 });
+    }
     memoryVisitorId = created;
     return created;
   } catch {
@@ -274,7 +290,15 @@ async function sendTrackingRpc({
   metadata = {},
   dedupeMs = DEDUPE_WINDOW_MS,
 }) {
-  if (!isSupabaseConfigured || !supabase || isAdminSession || !targetId) return null;
+  if (
+    !isSupabaseConfigured ||
+    !supabase ||
+    isAdminSession ||
+    !targetId ||
+    !isAnalyticsTrackingPermitted()
+  ) {
+    return null;
+  }
 
   const dedupeKey = `${eventType}:${targetId}`;
   const now = Date.now();
@@ -453,6 +477,33 @@ export async function linkVisitorToSignedInUser(userId) {
   try {
     await supabase.rpc('link_visitor_to_current_user', {
       p_visitor_id: visitorId,
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function recordCookieConsentToServer({ analytics = false, marketing = false } = {}) {
+  if (!isSupabaseConfigured || !supabase || isAdminSession) return;
+  const visitorId = getOrCreateVisitorId();
+  let city = '';
+  try {
+    const raw = window.sessionStorage.getItem(GEO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      city = sanitizeTrackingToken(parsed?.city, 80);
+    }
+  } catch {
+    city = '';
+  }
+
+  try {
+    await supabase.rpc('record_cookie_consent', {
+      p_visitor_id: visitorId,
+      p_analytics: Boolean(analytics),
+      p_marketing: Boolean(marketing),
+      p_consent_version: 'v1',
+      p_city: city || null,
     });
   } catch {
     // Non-fatal

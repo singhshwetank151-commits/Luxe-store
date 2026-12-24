@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
+  Bell,
   Images,
   Minus,
   Play,
@@ -9,6 +10,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { openCookieSettingsModal } from '../lib/cookies';
 import { SocialIcons } from './SocialIcons';
 import { GradientRing3D } from './GradientRing3D';
 import { CATEGORY_EDITORIAL_IMAGES } from '../data/categoryCovers';
@@ -349,6 +351,9 @@ export function Hero() {
             <button type="button" onClick={() => navigate('/signin')}>
               Account &amp; orders
             </button>
+            <button type="button" onClick={openCookieSettingsModal}>
+              Cookie settings
+            </button>
           </nav>
 
           <div className="luxe-footer-col">
@@ -369,6 +374,14 @@ export function Hero() {
 
         <div className="luxe-footer-bottom">
           <span>Luxe Store · Insured nationwide courier delivery</span>
+          <button
+            type="button"
+            className="luxe-footer-alerts-pill"
+            onClick={openCookieSettingsModal}
+          >
+            <Bell size={13} strokeWidth={1.6} />
+            <span>Enable Chrome drop alerts</span>
+          </button>
         </div>
       </footer>
     </div>

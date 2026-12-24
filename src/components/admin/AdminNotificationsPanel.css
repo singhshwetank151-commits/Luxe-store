@@ -1,0 +1,131 @@
+.adm-push-grid {
+  display: grid;
+  grid-template-columns: minmax(310px, 1.15fr) minmax(280px, 0.95fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.adm-push-form {
+  padding: 1.15rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 4, 7, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.adm-push-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.adm-push-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.adm-push-submit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding-top: 0.3rem;
+}
+
+.adm-push-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.adm-chrome-preview {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #202124;
+  color: #e8eaed;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.adm-chrome-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.71rem;
+  color: #9aa0a6;
+}
+
+.adm-chrome-preview-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+
+.adm-chrome-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #380005;
+}
+
+.adm-chrome-preview-body strong {
+  display: block;
+  font-size: 0.86rem;
+  color: #fff;
+  margin-bottom: 0.18rem;
+}
+
+.adm-chrome-preview-body p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #bdc1c6;
+}
+
+.adm-chrome-preview-body small {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.69rem;
+  color: #8ab4f8;
+}
+
+.adm-chrome-hero-img {
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.adm-push-hist-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.adm-push-hist-meta small {
+  font-size: 0.71rem;
+  color: rgba(255, 228, 232, 0.62);
+}
+
+@media (max-width: 900px) {
+  .adm-push-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .adm-push-two {
+    grid-template-columns: 1fr;
+  }
+}

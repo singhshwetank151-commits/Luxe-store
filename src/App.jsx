@@ -11,6 +11,8 @@ import { Hero } from './components/Hero';
 import { PageLoader, TopProgressBar } from './components/PageLoader';
 import { PageSkeleton } from './components/PageSkeleton';
 import { SupportButton } from './components/SupportButton';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { recordLastDepartmentCookie } from './lib/cookies';
 
 const CategoriesPage = lazy(() =>
   import('./components/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
@@ -53,7 +55,10 @@ function AppRoutes() {
 
   useEffect(() => {
     trackPageView(route.view);
-  }, [route.view]);
+    if (route.view === 'collection' && route.categorySlug) {
+      recordLastDepartmentCookie(route.categorySlug);
+    }
+  }, [route.view, route.categorySlug]);
 
   useEffect(() => {
     const prefersReduced =
@@ -119,11 +124,18 @@ function AppRoutes() {
         {route.view === 'home' && <Hero />}
       </Suspense>
       {route.view !== 'admin' && (
-        <SupportButton
-          hasMobileBottomBar={
-            route.view === 'product' || route.view === 'cart' || route.view === 'checkout'
-          }
-        />
+        <>
+          <CookieConsentBanner
+            hasMobileBottomBar={
+              route.view === 'product' || route.view === 'cart' || route.view === 'checkout'
+            }
+          />
+          <SupportButton
+            hasMobileBottomBar={
+              route.view === 'product' || route.view === 'cart' || route.view === 'checkout'
+            }
+          />
+        </>
       )}
     </>
   );
