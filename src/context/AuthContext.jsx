@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withBase } from '../lib/basePath';
 import { isSupabaseConfigured, supabase, supabaseKey, supabaseUrl } from '../lib/supabase';
 import { AuthContext } from './storeHooks';
 import { linkVisitorToSignedInUser, setTrackingAdminMode } from '../lib/analytics';
+import {
+  isSessionExpiringSoon,
+  isTerminalAuthError,
+  resolveVerifiedSession,
+} from '../lib/authSession';
 import {
   ALLOWED_FINISH_OPTIONS,
   normalizePhoneDigits,
@@ -62,6 +67,11 @@ function buildUserState(authUser, profileRow, roleRow) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
+  const userRef = useRef(null);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   const hydrateUser = useCallback(async (authUser) => {
     if (!authUser || !supabase) {
@@ -70,15 +80,34 @@ export function AuthProvider({ children }) {
       return null;
     }
 
-    const [{ data: profileRow }, { data: rolesRows }, { data: isAdminFlag }] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select('id, full_name, phone, email, avatar_url, is_restricted')
-        .eq('id', authUser.id)
-        .maybeSingle(),
-      supabase.from('user_roles').select('role').eq('user_id', authUser.id),
-      supabase.rpc('is_admin', { check_user_id: authUser.id }),
-    ]);
+    let profileRow = null;
+    let rolesRows = [];
+    let isAdminFlag = false;
+
+    try {
+      const [{ data: pData }, { data: rData }, { data: aFlag }] = await withNetworkGuard(
+        Promise.all([
+          supabase
+            .from('profiles')
+            .select('id, full_name, phone, email, avatar_url, is_restricted')
+            .eq('id', authUser.id)
+            .maybeSingle(),
+          supabase.from('user_roles').select('role').eq('user_id', authUser.id),
+          supabase.rpc('is_admin', { check_user_id: authUser.id }),
+        ]),
+        10000
+      );
+      profileRow = pData || null;
+      rolesRows = Array.isArray(rData) ? rData : [];
+      isAdminFlag = aFlag === true;
+    } catch {
+      // Preserve existing user profile/role on transient DB/network errors instead of logging out
+      const existing = userRef.current;
+      if (existing && existing.id === authUser.id) {
+        setAuthLoading(false);
+        return existing;
+      }
+    }
 
     const rolesList = Array.isArray(rolesRows) ? rolesRows.map((r) => r.role) : [];
     const elevatedRole = rolesList.includes('super_admin')
@@ -104,37 +133,32 @@ export function AuthProvider({ children }) {
     }
 
     let active = true;
+    let pendingHydrateTimer = null;
+    let lastWakeRefreshAt = 0;
 
     const verifySession = async () => {
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-
+        const result = await resolveVerifiedSession(supabase.auth, withNetworkGuard);
         if (!active) return;
-        if (!session) {
+
+        if (result.status === 'invalid') {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+          setTrackingAdminMode(false);
           setUser(null);
           setAuthLoading(false);
           return;
         }
 
-        const {
-          data: { user: verifiedUser },
-          error: userErr,
-        } = await withNetworkGuard(supabase.auth.getUser(), 12000);
-
-        if (!active) return;
-        if (userErr || !verifiedUser) {
-          await supabase.auth.signOut({ scope: 'local' });
+        if (result.status === 'signed_out' || !result.user) {
+          setTrackingAdminMode(false);
           setUser(null);
           setAuthLoading(false);
           return;
         }
 
-        await hydrateUser(verifiedUser);
+        await hydrateUser(result.user);
       } catch {
         if (!active) return;
-        setUser(null);
         setAuthLoading(false);
       }
     };
@@ -143,26 +167,79 @@ export function AuthProvider({ children }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
-      if (session?.user) {
-        supabase.auth.getUser().then(({ data: { user: verifiedUser }, error }) => {
-          if (!active) return;
-          if (error || !verifiedUser) {
-            setUser(null);
-            setAuthLoading(false);
-            return;
-          }
-          hydrateUser(verifiedUser);
-        });
-      } else {
+
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        if (pendingHydrateTimer) {
+          window.clearTimeout(pendingHydrateTimer);
+          pendingHydrateTimer = null;
+        }
+        setTrackingAdminMode(false);
         setUser(null);
         setAuthLoading(false);
+        return;
       }
+
+      // On TOKEN_REFRESHED for the same signed-in user, keep the existing profile UI seamless
+      if (event === 'TOKEN_REFRESHED' && userRef.current?.id === session.user.id) {
+        setAuthLoading(false);
+        return;
+      }
+
+      // Defer DB hydration outside Supabase's synchronous auth lock callback to prevent Web Lock stalls
+      if (pendingHydrateTimer) {
+        window.clearTimeout(pendingHydrateTimer);
+      }
+      pendingHydrateTimer = window.setTimeout(() => {
+        if (!active) return;
+        hydrateUser(session.user);
+      }, 0);
     });
+
+    // Wake up auto-refresh when Chrome/Safari tabs resume from sleep or regain connectivity
+    const refreshIfNeeded = async () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastWakeRefreshAt < 45000) return;
+      lastWakeRefreshAt = now;
+
+      try {
+        supabase.auth.startAutoRefresh?.();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!active || !session) return;
+        if (isSessionExpiringSoon(session, 240)) {
+          const { error } = await supabase.auth.refreshSession();
+          if (error && isTerminalAuthError(error)) {
+            await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+            if (active) {
+              setTrackingAdminMode(false);
+              setUser(null);
+            }
+          }
+        }
+      } catch {
+        // Never sign out on transient wake/network failure
+      }
+    };
+
+    const heartbeatId = window.setInterval(refreshIfNeeded, 4 * 60 * 1000);
+    window.addEventListener('focus', refreshIfNeeded);
+    window.addEventListener('online', refreshIfNeeded);
+    document.addEventListener('visibilitychange', refreshIfNeeded);
 
     return () => {
       active = false;
+      if (pendingHydrateTimer) {
+        window.clearTimeout(pendingHydrateTimer);
+      }
+      window.clearInterval(heartbeatId);
+      window.removeEventListener('focus', refreshIfNeeded);
+      window.removeEventListener('online', refreshIfNeeded);
+      document.removeEventListener('visibilitychange', refreshIfNeeded);
       subscription.unsubscribe();
     };
   }, [hydrateUser]);
@@ -327,16 +404,13 @@ export function AuthProvider({ children }) {
   const reverifyAdminSession = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) return false;
     try {
-      const {
-        data: { user: verifiedUser },
-        error: userErr,
-      } = await withNetworkGuard(supabase.auth.getUser(), 10000);
-      if (userErr || !verifiedUser) {
+      const result = await resolveVerifiedSession(supabase.auth, withNetworkGuard);
+      if (result.status === 'invalid' || result.status === 'signed_out' || !result.user) {
         await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
         setUser(null);
         return false;
       }
-      const hydrated = await hydrateUser(verifiedUser);
+      const hydrated = await hydrateUser(result.user);
       if (!hydrated?.isAdmin) {
         await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
         setUser(null);
