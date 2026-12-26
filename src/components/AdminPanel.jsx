@@ -88,7 +88,7 @@ const TABS = [
   { id: 'tracking', label: 'Tracking', icon: Eye },
   { id: 'catalog', label: 'Products & Stock', icon: Package },
   { id: 'notifications', label: 'Push & Cookies', icon: Bell },
-  { id: 'settings', label: 'Store & Webhooks', icon: Settings },
+  { id: 'settings', label: 'Gateway & Webhooks', icon: Settings },
   { id: 'audit', label: 'Clients & Carts', icon: Users },
 ];
 
@@ -1751,18 +1751,17 @@ export function AdminPanel() {
           />
         )}
 
-        {/* TAB 6: STORE & UPI SETTINGS */}
+        {/* TAB 6: FAMPAY GATEWAY & DISCORD WEBHOOKS */}
         {activeTab === 'settings' && (
           <>
+            <AdminFamappSettings setFeedback={setFeedback} />
             <AdminStoreSettings
               key={storeSettings?.id || 'default-settings'}
-              settings={storeSettings}
               categories={categories}
               discordWebhooks={discordWebhooks}
               onUpdated={triggerRefresh}
               setFeedback={setFeedback}
             />
-            <AdminFamappSettings settings={storeSettings} setFeedback={setFeedback} />
           </>
         )}
 

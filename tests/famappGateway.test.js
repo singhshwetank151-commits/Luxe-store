@@ -178,6 +178,25 @@ test('famapp-gateway Express routes support dual mount, orders API, webhook & Lu
     const statusJson = await statusRes.json();
     assert.equal(statusJson.status, 'PAID');
     assert.equal(statusJson.paid, true);
+    assert.equal(statusJson.utr, '123456789012');
+    assert.equal(statusJson.sender, 'Demo Buyer');
+
+    // Public storefront checkout session uses .env UPI_ID without requiring API_KEY in browser
+    const checkoutRes = await fetch(`${baseUrl}/api/checkout/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        amount: 998.43,
+        orderNumber: 'TS-20261226-ABCD',
+        uniquePaise: false,
+      }),
+    });
+    assert.equal(checkoutRes.status, 201);
+    const checkoutJson = await checkoutRes.json();
+    assert.equal(checkoutJson.order.upiId, 'test@fam');
+    assert.equal(checkoutJson.order.merchantName, 'LuxeStore');
+    assert.equal(checkoutJson.order.amount, 998.43);
+    assert.match(checkoutJson.order.upiLink, /pa=test%40fam/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tempDir, { recursive: true, force: true });

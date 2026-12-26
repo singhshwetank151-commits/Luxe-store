@@ -84,6 +84,9 @@ export function matchOrderForTransaction(db, transaction) {
       directOrder.status = 'PAID';
       directOrder.paidAt = transaction.receivedAt;
       directOrder.transactionId = transaction.txId;
+      directOrder.utr = transaction.utr || null;
+      directOrder.sender = transaction.sender || null;
+      directOrder.payerVpa = transaction.payerVpa || null;
       transaction.matchedOrderId = directOrder.orderId;
       return directOrder;
     }
@@ -98,6 +101,9 @@ export function matchOrderForTransaction(db, transaction) {
     pendingOrder.status = 'PAID';
     pendingOrder.paidAt = transaction.receivedAt;
     pendingOrder.transactionId = transaction.txId;
+    pendingOrder.utr = transaction.utr || null;
+    pendingOrder.sender = transaction.sender || null;
+    pendingOrder.payerVpa = transaction.payerVpa || null;
     pendingOrder.latePayment = false;
     transaction.matchedOrderId = pendingOrder.orderId;
     return pendingOrder;
@@ -116,6 +122,9 @@ export function matchOrderForTransaction(db, transaction) {
     expiredOrder.status = 'PAID';
     expiredOrder.paidAt = transaction.receivedAt;
     expiredOrder.transactionId = transaction.txId;
+    expiredOrder.utr = transaction.utr || null;
+    expiredOrder.sender = transaction.sender || null;
+    expiredOrder.payerVpa = transaction.payerVpa || null;
     expiredOrder.latePayment = true;
     transaction.matchedOrderId = expiredOrder.orderId;
     return expiredOrder;

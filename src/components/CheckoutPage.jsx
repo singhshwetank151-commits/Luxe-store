@@ -28,6 +28,9 @@ import {
 import './CheckoutPage.css';
 
 const PAYMENT_WINDOW_SECONDS = 15 * 60;
+const FAMAPP_GATEWAY_BASE = String(
+  import.meta.env.VITE_FAMAPP_GATEWAY_URL || '/famapp-gateway'
+).replace(/\/+$/, '');
 
 function formatCountdown(totalSeconds) {
   const clamped = Math.max(0, totalSeconds);
@@ -164,10 +167,15 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
   }, [proofPreviewUrl]);
 
   const upiIntentUrl = useMemo(() => {
-    if (!activeOrder || !storeSettings.upi_id) return '';
+    if (!activeOrder) return '';
+    if (activeOrder.upiLink && /^upi:\/\/pay\?/i.test(activeOrder.upiLink)) {
+      return activeOrder.upiLink;
+    }
+    const targetUpiId = activeOrder.upiId || storeSettings.upi_id;
+    if (!targetUpiId) return '';
     return buildSafeUpiIntentUrl({
-      upiId: storeSettings.upi_id,
-      payeeName: storeSettings.upi_display_name || storeSettings.store_name,
+      upiId: targetUpiId,
+      payeeName: activeOrder.merchantName || storeSettings.upi_display_name || storeSettings.store_name,
       amount: activeOrder.payableAmount,
       orderNumber: activeOrder.orderNumber,
     });
@@ -248,6 +256,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
         const result = await invokeUpiGateway({
           action: 'sync_order_status',
           order_id: activeOrder.dbOrderId,
+          fam_order_id: activeOrder.famOrderId || undefined,
         });
         if (result?.ok && (result.status === 'Paid' || result.payment_status === 'confirmed')) {
           setConfirmationResult({
@@ -416,7 +425,33 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
         ? new Date(orderRes.expires_at).getTime()
         : Date.now() + PAYMENT_WINDOW_SECONDS * 1000;
 
-      // Register optional Apps Script bridge non-blockingly; MacroDroid/Supabase works immediately regardless
+      // Register matching FamApp Payment Gateway session (uses .env UPI_ID & MERCHANT_NAME directly)
+      let famSession = null;
+      try {
+        const gwRes = await withNetworkGuard(
+          fetch(`${FAMAPP_GATEWAY_BASE}/api/checkout/session`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              amount: payableAmount,
+              orderNumber,
+              note: orderNumber,
+              uniquePaise: false,
+            }),
+          }),
+          10000
+        );
+        if (gwRes.ok) {
+          const gwJson = await gwRes.json().catch(() => null);
+          if (gwJson?.ok && gwJson?.order?.orderId) {
+            famSession = gwJson.order;
+          }
+        }
+      } catch {
+        // Fallback to configured storeSettings if gateway session endpoint is unreachable
+      }
+
+      // Register optional Apps Script bridge non-blockingly
       invokeUpiGateway({
         action: 'register_bridge',
         order_id: dbOrderId,
@@ -426,6 +461,10 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
       setActiveOrder({
         dbOrderId,
         orderNumber,
+        famOrderId: famSession?.orderId || null,
+        upiId: famSession?.upiId || storeSettings.upi_id || '',
+        merchantName: famSession?.merchantName || storeSettings.upi_display_name || storeSettings.store_name,
+        upiLink: famSession?.upiLink || '',
         payableAmount,
         baseAmount: Number(orderRes.base_amount || payableAmount),
         paisaDiscount,
@@ -888,13 +927,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
                   <div className="chk-qr-wrap">
                     <div className="chk-qr-frame">
-                      {storeSettings.upi_qr_image_url ? (
-                        <img
-                          src={storeSettings.upi_qr_image_url}
-                          alt="Merchant UPI QR code"
-                          className="chk-qr-img"
-                        />
-                      ) : qrDataUrl ? (
+                      {qrDataUrl ? (
                         <img
                           src={qrDataUrl}
                           alt={`Scan to pay ${formatInr(activeOrder.payableAmount)} via UPI`}
@@ -902,7 +935,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                         />
                       ) : (
                         <div className="chk-qr-fallback">
-                          Configure your UPI ID in Supabase store settings to display a scannable QR code.
+                          Waiting for FamApp Gateway UPI details — check /famapp-gateway/.env UPI_ID.
                         </div>
                       )}
                     </div>
@@ -911,13 +944,13 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       <div className="chk-copy-row">
                         <div>
                           <small>Merchant UPI ID</small>
-                          <strong>{storeSettings.upi_id || 'Not configured'}</strong>
+                          <strong>{activeOrder.upiId || storeSettings.upi_id || 'Configured in Gateway'}</strong>
                         </div>
-                        {storeSettings.upi_id && (
+                        {(activeOrder.upiId || storeSettings.upi_id) && (
                           <button
                             type="button"
                             className="chk-copy-btn"
-                            onClick={() => handleCopy('upi', storeSettings.upi_id)}
+                            onClick={() => handleCopy('upi', activeOrder.upiId || storeSettings.upi_id)}
                           >
                             {copiedField === 'upi' ? (
                               <>

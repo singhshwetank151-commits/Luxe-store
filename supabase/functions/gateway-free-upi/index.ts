@@ -553,6 +553,63 @@ Deno.serve(async (req: Request) => {
       const isExpired =
         Boolean(order.payment_expires_at) && new Date(order.payment_expires_at).getTime() < Date.now();
 
+      // Primary: Direct server-to-server check against cPanel famapp-gateway session (when provided)
+      const rawFamOrderId = String(body.fam_order_id || '').trim().toUpperCase();
+      const validFamOrderId = /^FAM_[A-F0-9]{8}$/.test(rawFamOrderId) ? rawFamOrderId : '';
+      const famGatewayBase = (
+        Deno.env.get('FAMAPP_GATEWAY_URL') || 'https://luxestore.rz.pe/famapp-gateway'
+      ).replace(/\/+$/, '');
+
+      if (validFamOrderId && famGatewayBase.startsWith('https://')) {
+        try {
+          const famRes = await fetchWithTimeout(
+            `${famGatewayBase}/api/orders/${validFamOrderId}`,
+            {
+              method: 'GET',
+              redirect: 'error',
+              headers: { Accept: 'application/json' },
+            },
+            7000
+          );
+          if (famRes.ok) {
+            const famJson = await famRes.json();
+            const reportedAmount = Number(famJson?.amount);
+            const paiseMatch =
+              Number.isFinite(reportedAmount) &&
+              Math.round(reportedAmount * 100) === Math.round(expectedAmount * 100);
+
+            if (famJson?.ok && famJson?.paid === true && famJson?.status === 'PAID' && paiseMatch) {
+              const { data: reconciled } = await adminClient.rpc(
+                'reconcile_gateway_free_upi_credit',
+                {
+                  p_paid_amount: expectedAmount,
+                  p_utr_number: famJson.utr ? String(famJson.utr) : null,
+                  p_payer_name: famJson.sender ? String(famJson.sender) : null,
+                  p_payer_vpa: famJson.payerVpa ? String(famJson.payerVpa) : null,
+                  p_gmail_message_id: String(famJson.transactionId || validFamOrderId),
+                  p_order_id: order.id,
+                  p_order_number: order.order_number,
+                  p_source: 'famapp_gateway_sync',
+                }
+              );
+
+              return new Response(
+                JSON.stringify({
+                  ok: true,
+                  status: 'Paid',
+                  payment_status: 'confirmed',
+                  utr: famJson.utr || famJson.transactionId || validFamOrderId,
+                  reconciled,
+                }),
+                { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+              );
+            }
+          }
+        } catch {
+          // Fall through to Apps Script / DB state check
+        }
+      }
+
       // 10-second per-order cooldown before nudging optional external Apps Script
       const rateKey = `upi_poll:${order.id}`;
       const { data: rlRow } = await adminClient

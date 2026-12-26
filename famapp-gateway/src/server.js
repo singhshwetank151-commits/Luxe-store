@@ -36,6 +36,7 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
       ok: true,
       service: 'famapp-gateway',
       time: new Date().toISOString(),
+      merchantName: getMerchantName(),
       upiIdConfigured: Boolean(getUpiId()),
       gmailConfigured: Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD),
       aiConfigured: Boolean(process.env.FREEMODEL_API_KEYS || process.env.FREEMODEL_API_KEY),
@@ -44,13 +45,10 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
     });
   });
 
-  // 1. Create a payment order / session (unique paise + FAM_XXXXXXXX session ID)
-  router.post('/api/orders', requireApiKey, (req, res) => {
-    const { amount, note = '', metadata = {}, uniquePaise = true, deviceId = null } = req.body || {};
+  function buildOrderSession({ amount, note = '', metadata = {}, uniquePaise = true, deviceId = null }) {
     const parsedAmount = Number(amount);
-
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      return res.status(400).json({ ok: false, error: 'Valid positive amount is required' });
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 10000000) {
+      return null;
     }
 
     const expiryMinutes = getExpiryMinutes();
@@ -84,13 +82,16 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
     const orderId = `FAM_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const createdAtMs = Date.now();
     const expiresAt = new Date(createdAtMs + expiryMinutes * 60 * 1000).toISOString();
+    const upiId = getUpiId();
+    const merchantName = getMerchantName();
+    const cleanNote = String(note || orderId).trim().slice(0, 80);
 
     const upiParams = new URLSearchParams({
-      pa: getUpiId(),
-      pn: getMerchantName(),
+      pa: upiId,
+      pn: merchantName,
       am: finalAmount.toFixed(2),
       cu: 'INR',
-      tn: note || orderId,
+      tn: cleanNote,
     });
 
     const order = {
@@ -99,7 +100,9 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
       deviceId,
       baseAmount,
       amount: finalAmount,
-      note: note || orderId,
+      upiId,
+      merchantName,
+      note: cleanNote,
       metadata,
       status: 'PENDING',
       latePayment: false,
@@ -108,11 +111,41 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
       expiresAt,
       paidAt: null,
       transactionId: null,
+      utr: null,
+      sender: null,
+      payerVpa: null,
     };
 
     db.orders.unshift(order);
+    if (db.orders.length > 500) {
+      db.orders = db.orders.slice(0, 500);
+    }
     writeDb(db, dataDir);
+    return order;
+  }
 
+  // Storefront checkout helper (no API_KEY exposed in browser; builds QR & session from .env UPI_ID)
+  router.post('/api/checkout/session', (req, res) => {
+    const { amount, orderNumber = '', note = '', uniquePaise = false, deviceId = null } = req.body || {};
+    const order = buildOrderSession({
+      amount,
+      note: note || orderNumber,
+      metadata: { orderNumber: String(orderNumber || '').slice(0, 64) },
+      uniquePaise: Boolean(uniquePaise),
+      deviceId,
+    });
+    if (!order) {
+      return res.status(400).json({ ok: false, error: 'Valid positive amount is required' });
+    }
+    return res.status(201).json({ ok: true, order });
+  });
+
+  // 1. Create a payment order / session (unique paise + FAM_XXXXXXXX session ID)
+  router.post('/api/orders', requireApiKey, (req, res) => {
+    const order = buildOrderSession(req.body || {});
+    if (!order) {
+      return res.status(400).json({ ok: false, error: 'Valid positive amount is required' });
+    }
     return res.status(201).json({ ok: true, order });
   });
 
@@ -137,9 +170,15 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
       latePayment: Boolean(order.latePayment),
       baseAmount: order.baseAmount ?? order.amount,
       amount: order.amount,
+      upiId: order.upiId || getUpiId(),
+      merchantName: order.merchantName || getMerchantName(),
+      upiLink: order.upiLink || null,
       expiresAt: order.expiresAt || null,
       paidAt: order.paidAt,
       transactionId: order.transactionId,
+      utr: order.utr || null,
+      sender: order.sender || null,
+      payerVpa: order.payerVpa || null,
     });
   });
 

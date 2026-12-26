@@ -31,7 +31,9 @@ function formatEventTime(value) {
   }
 }
 
-export function AdminFamappSettings({ settings, setFeedback }) {
+export function AdminFamappSettings({ setFeedback }) {
+  const [gatewayHealth, setGatewayHealth] = useState(null);
+  const [gatewayHealthError, setGatewayHealthError] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
   const [autoEnabled, setAutoEnabled] = useState(true);
   const [updatedAt, setUpdatedAt] = useState(null);
@@ -72,14 +74,25 @@ export function AdminFamappSettings({ settings, setFeedback }) {
     setLoadingEvents(true);
 
     try {
-      const [{ data: cfg, error: cfgErr }, { data: rows, error: evErr }] = await Promise.all([
+      const [{ data: cfg, error: cfgErr }, { data: rows, error: evErr }, healthJson] = await Promise.all([
         supabase.rpc('admin_get_famapp_gateway_config'),
         supabase
           .from('payment_webhook_events')
           .select('id, provider, order_id, event_type, processing_status, payload, error_message, received_at')
           .order('received_at', { ascending: false })
           .limit(12),
+        fetch('/famapp-gateway/health', { headers: { Accept: 'application/json' } })
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null),
       ]);
+
+      if (healthJson && healthJson.ok) {
+        setGatewayHealth(healthJson);
+        setGatewayHealthError('');
+      } else {
+        setGatewayHealth(null);
+        setGatewayHealthError('Live check only runs on luxestore.rz.pe/famapp-gateway');
+      }
 
       if (cfgErr) throw cfgErr;
       if (cfg) {
@@ -181,63 +194,102 @@ export function AdminFamappSettings({ settings, setFeedback }) {
     : 'Loading...';
 
   const envPreviewText = useMemo(() => {
-    const upi = settings?.upi_id || 'shw2100@ibl';
-    const merchant = settings?.store_name || 'TIMESSELLERS';
     const secretLine = revealSecret ? webhookSecret : maskedSecret;
     return [
       'PORT=3000',
       'BASE_PATH=/famapp-gateway',
       'API_KEY=change-this-to-a-strong-secret-key',
-      `UPI_ID=${upi}`,
-      `MERCHANT_NAME=${merchant}`,
+      'UPI_ID=yourname@fam',
+      `MERCHANT_NAME=${gatewayHealth?.merchantName || 'LuxeStore'}`,
       'ORDER_EXPIRY_MINUTES=15',
-      'GMAIL_USER=',
-      'GMAIL_APP_PASSWORD=',
+      'GMAIL_USER=yourgmail@gmail.com',
+      'GMAIL_APP_PASSWORD=your16digitapppassword',
       'EMAIL_POLL_SECONDS=15',
       'FREEMODEL_API_KEYS=',
       'FREEMODEL_MODELS=claude-haiku-5.5,gpt-6-luna,glm-5.3-flash,deepseek-v4.1-flash-1017',
       `LUXE_WEBHOOK_URL=${webhookUrl}`,
       `LUXE_WEBHOOK_SECRET=${secretLine}`,
     ].join('\n');
-  }, [settings?.upi_id, settings?.store_name, webhookUrl, webhookSecret, maskedSecret, revealSecret]);
+  }, [gatewayHealth?.merchantName, webhookUrl, webhookSecret, maskedSecret, revealSecret]);
 
   const envCopyText = useMemo(() => {
-    const upi = settings?.upi_id || 'shw2100@ibl';
-    const merchant = settings?.store_name || 'TIMESSELLERS';
     return [
       'PORT=3000',
       'BASE_PATH=/famapp-gateway',
       'API_KEY=change-this-to-a-strong-secret-key',
-      `UPI_ID=${upi}`,
-      `MERCHANT_NAME=${merchant}`,
+      'UPI_ID=yourname@fam',
+      `MERCHANT_NAME=${gatewayHealth?.merchantName || 'LuxeStore'}`,
       'ORDER_EXPIRY_MINUTES=15',
-      'GMAIL_USER=',
-      'GMAIL_APP_PASSWORD=',
+      'GMAIL_USER=yourgmail@gmail.com',
+      'GMAIL_APP_PASSWORD=your16digitapppassword',
       'EMAIL_POLL_SECONDS=15',
       'FREEMODEL_API_KEYS=',
       'FREEMODEL_MODELS=claude-haiku-5.5,gpt-6-luna,glm-5.3-flash,deepseek-v4.1-flash-1017',
       `LUXE_WEBHOOK_URL=${webhookUrl}`,
       `LUXE_WEBHOOK_SECRET=${webhookSecret}`,
     ].join('\n');
-  }, [settings?.upi_id, settings?.store_name, webhookUrl, webhookSecret]);
+  }, [gatewayHealth?.merchantName, webhookUrl, webhookSecret]);
 
   return (
-    <section className="adm-panel adm-famapp-panel" aria-label="FamApp Zero-Approval Auto-UPI Gateway">
+    <section
+      className="adm-panel adm-famapp-panel"
+      style={{ marginTop: 0 }}
+      aria-label="FamPay Payment Gateway"
+    >
       <div className="adm-panel-head">
         <div>
-          <h2>FamApp Auto-UPI Gateway (Zero Admin Approval)</h2>
+          <h2>FamPay Payment Gateway (Managed via .env)</h2>
           <p>
-            MacroDroid forwards incoming FamApp / UPI credit alerts directly to Supabase Edge Functions,
-            matching exact unique-paise orders and confirming stock &amp; order status automatically.
+            UPI ID, Merchant Name, Gmail IMAP reading, and AI fallback are driven automatically by
+            <code>/home/wexdlerv/famapp-gateway/.env</code>. Orders confirm automatically at checkout
+            with zero manual UPI ID setup or approval here.
           </p>
         </div>
         <span className="adm-famapp-badge">
           <span className="adm-famapp-dot" aria-hidden="true" />
-          <span>{autoEnabled ? 'Auto-Confirm Active' : 'Paused'}</span>
+          <span>{autoEnabled ? 'Auto-Checkout Active' : 'Paused'}</span>
         </span>
       </div>
 
       <div className="adm-famapp-grid">
+        {/* Card 0: Live famapp-gateway Status */}
+        <div className="adm-famapp-card" style={{ gridColumn: '1 / -1' }}>
+          <div className="adm-famapp-card-head">
+            <h3>
+              <Activity size={15} strokeWidth={1.6} />
+              <span>Live Gateway Health (/famapp-gateway/health)</span>
+            </h3>
+            <button
+              type="button"
+              className="adm-secondary-btn"
+              onClick={loadGatewayData}
+              disabled={loadingEvents}
+            >
+              <RefreshCw size={14} strokeWidth={1.6} />
+              <span>Refresh Status</span>
+            </button>
+          </div>
+          {gatewayHealth ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <span className={`adm-famapp-pill ${gatewayHealth.upiIdConfigured ? 'is-ok' : 'is-warn'}`}>
+                UPI ID: {gatewayHealth.upiIdConfigured ? 'Configured in .env' : 'Missing'}
+              </span>
+              <span className={`adm-famapp-pill ${gatewayHealth.gmailConfigured ? 'is-ok' : 'is-warn'}`}>
+                Gmail IMAP: {gatewayHealth.gmailConfigured ? 'Active' : 'Disabled'}
+              </span>
+              <span className={`adm-famapp-pill ${gatewayHealth.aiConfigured ? 'is-ok' : 'is-warn'}`}>
+                AI Fallback: {gatewayHealth.aiConfigured ? 'Active' : 'Off'}
+              </span>
+              <span className="adm-famapp-pill is-ok">
+                Merchant: {gatewayHealth.merchantName || 'FamStore'}
+              </span>
+            </div>
+          ) : (
+            <p className="adm-empty" style={{ margin: 0 }}>
+              {gatewayHealthError || 'Checking /famapp-gateway/health...'}
+            </p>
+          )}
+        </div>
         {/* Card 1: Endpoint & Secret */}
         <div className="adm-famapp-card">
           <div className="adm-famapp-card-head">
