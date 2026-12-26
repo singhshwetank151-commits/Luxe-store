@@ -373,7 +373,7 @@ export function Hero() {
         </div>
 
         <div className="luxe-footer-bottom">
-          <span>Luxe Store · Insured nationwide courier delivery</span>
+          <span>Luxe Store · Free nationwide shipping on all orders</span>
           <button
             type="button"
             className="luxe-footer-alerts-pill"

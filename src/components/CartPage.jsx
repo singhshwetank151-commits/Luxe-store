@@ -276,8 +276,8 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                       <span>{formatInr(subtotal)}</span>
                     </div>
                     <div className="cp-summary-line">
-                      <span>Insured courier delivery</span>
-                      <span>Complimentary</span>
+                      <span>Shipping</span>
+                      <span>Free</span>
                     </div>
                   </div>
 
@@ -331,7 +331,7 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
 
                   <div className="cp-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />
-                    <span>Quality-checked products and insured courier delivery</span>
+                    <span>Quality-checked products · Free shipping on everything</span>
                   </div>
                 </aside>
               </div>

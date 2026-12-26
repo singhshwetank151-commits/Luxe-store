@@ -68,10 +68,6 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
       'Scan the UPI QR code or transfer the exact invoice amount to our verified UPI ID, then submit your 12-digit UTR reference number below.',
   });
 
-  const [shippingSettings, setShippingSettings] = useState({
-    free_shipping_threshold: 499,
-    standard_shipping_charge: 79,
-  });
   const [showManualProof, setShowManualProof] = useState(false);
 
   const [activeOrder, setActiveOrder] = useState(null);
@@ -106,28 +102,21 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
     }
   }, [items]);
 
-  // Load live merchant UPI & shipping settings from Supabase
+  // Load live merchant settings from Supabase
   useEffect(() => {
     let active = true;
     if (!isSupabaseConfigured || !supabase) return undefined;
 
     (async () => {
       try {
-        const [{ data }, { data: shipData }] = await withNetworkGuard(
-          Promise.all([
-            supabase
-              .from('store_settings')
-              .select(
-                'store_name, upi_id, upi_display_name, upi_qr_image_url, upi_payment_instructions'
-              )
-              .limit(1)
-              .maybeSingle(),
-            supabase
-              .from('shipping_settings')
-              .select('free_shipping_threshold, standard_shipping_charge')
-              .limit(1)
-              .maybeSingle(),
-          ]),
+        const { data } = await withNetworkGuard(
+          supabase
+            .from('store_settings')
+            .select(
+              'store_name, upi_id, upi_display_name, upi_qr_image_url, upi_payment_instructions'
+            )
+            .limit(1)
+            .maybeSingle(),
           10000
         );
         if (active && data) {
@@ -140,12 +129,6 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
             upi_payment_instructions:
               data.upi_payment_instructions || prev.upi_payment_instructions,
           }));
-        }
-        if (active && shipData) {
-          setShippingSettings({
-            free_shipping_threshold: Number(shipData.free_shipping_threshold ?? 499),
-            standard_shipping_charge: Number(shipData.standard_shipping_charge ?? 79),
-          });
         }
       } catch {
         // Keep safe defaults if offline
@@ -582,11 +565,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
   const displayItems = activeOrder?.items || items;
   const displayCount = activeOrder?.itemCount ?? cartCount;
-  const estimatedShipping =
-    subtotal >= shippingSettings.free_shipping_threshold
-      ? 0
-      : shippingSettings.standard_shipping_charge;
-  const displayTotal = activeOrder?.payableAmount ?? subtotal + estimatedShipping;
+  const displayTotal = activeOrder?.payableAmount ?? subtotal;
 
   return (
     <main className="chk-page">
@@ -851,12 +830,8 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       <span>{formatInr(subtotal)}</span>
                     </div>
                     <div className="chk-total-row">
-                      <span>Insured courier delivery</span>
-                      <span>
-                        {estimatedShipping === 0
-                          ? 'Complimentary'
-                          : formatInr(estimatedShipping)}
-                      </span>
+                      <span>Shipping</span>
+                      <span>Free</span>
                     </div>
                     <div className="chk-total-grand">
                       <span>Total payable</span>
@@ -881,7 +856,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
                   <div className="chk-assurance">
                     <ShieldCheck size={16} strokeWidth={1.5} />
-                    <span>Quality-checked order and insured courier delivery included</span>
+                    <span>Free shipping on all orders</span>
                   </div>
                 </aside>
               </div>
@@ -1191,7 +1166,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                 </h2>
                 <p className="chk-confirmed-copy">
                   {confirmationResult.mode === 'confirmed'
-                    ? 'Payment was matched automatically. Your order is queued for insured courier dispatch.'
+                    ? 'Payment was matched automatically. Your order is queued for dispatch with free shipping.'
                     : 'Our team is verifying your UTR reference against our bank statement. Dispatch begins immediately after approval.'}
                 </p>
 

@@ -161,7 +161,7 @@ export function mapSupabaseProduct(row) {
     specs:
       specs.length > 0
         ? specs
-        : ['Luxe Store Curated', 'Quality Inspected', 'Tracked Courier Dispatch'],
+        : ['Luxe Store Curated', 'Quality Inspected', 'Free Shipping'],
     variants: [
       {
         id: sku,
