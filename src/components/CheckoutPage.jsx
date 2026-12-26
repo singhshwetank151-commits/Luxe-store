@@ -64,6 +64,17 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
       'Scan the UPI QR code or transfer the exact invoice amount to our verified UPI ID, then submit your 12-digit UTR reference number below.',
   });
 
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [secondsLeft, setSecondsLeft] = useState(PAYMENT_WINDOW_SECONDS);
+  const [copiedField, setCopiedField] = useState('');
+
+  const [utrNumber, setUtrNumber] = useState('');
+  const [payerUpiId, setPayerUpiId] = useState('');
+  const [customerNote, setCustomerNote] = useState('');
+  const [proofFile, setProofFile] = useState(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState('');
+
   const [errorMessage, setErrorMessage] = useState('');
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isSubmittingProof, setIsSubmittingProof] = useState(false);
@@ -953,20 +964,11 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
             {step === 'confirmed' && confirmationResult && (
               <section className="chk-confirmed-card" aria-live="polite">
                 <CheckCircle2 size={44} strokeWidth={1.5} className="chk-confirmed-icon" />
-                <span className="chk-eyebrow">
-                  {confirmationResult.mode === 'confirmed'
-                    ? 'Verified UPI settlement'
-                    : 'Awaiting treasury verification'}
-                </span>
-                <h2 className="chk-confirmed-title">
-                  {confirmationResult.mode === 'confirmed'
-                    ? 'Your order is confirmed'
-                    : 'Your UPI payment proof has been recorded'}
-                </h2>
+                <span className="chk-eyebrow">Awaiting treasury verification</span>
+                <h2 className="chk-confirmed-title">Your UPI payment proof has been recorded</h2>
                 <p className="chk-confirmed-copy">
-                  {confirmationResult.mode === 'confirmed'
-                    ? 'Payment was matched automatically. Your order is queued for dispatch with free shipping.'
-                    : 'Our team is verifying your UTR reference against our bank statement. Dispatch begins immediately after approval.'}
+                  Our team will verify your UTR reference and dispatch your order with free shipping
+                  right after manual approval.
                 </p>
 
                 <dl className="chk-receipt-grid">
