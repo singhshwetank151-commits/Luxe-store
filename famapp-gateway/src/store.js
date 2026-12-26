@@ -45,7 +45,20 @@ export function readDb(customDir = '') {
 export function writeDb(db, customDir = '') {
   const dbPath = resolveDbPath(customDir);
   ensureDb(dbPath);
-  fs.writeFileSync(dbPath, JSON.stringify(db, null, 2));
+  const tmpPath = `${dbPath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2));
+  fs.renameSync(tmpPath, dbPath);
+}
+
+/**
+ * Atomically reads the latest db.json, runs a synchronous mutator, and persists it.
+ * Prevents slow async IMAP/network calls from overwriting newly added checkout orders.
+ */
+export function updateDb(mutator, customDir = '') {
+  const db = readDb(customDir);
+  const result = mutator(db);
+  writeDb(db, customDir);
+  return { db, result };
 }
 
 export function expireOldOrders(db, expiryMinutes = 15) {

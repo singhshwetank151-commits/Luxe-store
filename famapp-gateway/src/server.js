@@ -6,7 +6,7 @@ import { parseWithAI } from './aiParser.js';
 import { emailPollerState, pollGmailOnce, startEmailPoller } from './emailPoller.js';
 import { forwardCreditToLuxeStore } from './luxeBridge.js';
 import { parseFamNotification } from './parser.js';
-import { expireOldOrders, matchOrderForTransaction, readDb, writeDb } from './store.js';
+import { expireOldOrders, matchOrderForTransaction, readDb, updateDb } from './store.js';
 
 export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } = {}) {
   const app = express();
@@ -52,75 +52,76 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
     }
 
     const expiryMinutes = getExpiryMinutes();
-    const db = readDb(dataDir);
-    expireOldOrders(db, expiryMinutes);
+    const { result: order } = updateDb((db) => {
+      expireOldOrders(db, expiryMinutes);
 
-    if (deviceId) {
-      for (const o of db.orders) {
-        if (o.status === 'PENDING' && o.deviceId === deviceId) {
-          o.status = 'EXPIRED';
+      if (deviceId) {
+        for (const o of db.orders) {
+          if (o.status === 'PENDING' && o.deviceId === deviceId) {
+            o.status = 'EXPIRED';
+          }
         }
       }
-    }
 
-    const baseAmount = Math.round(parsedAmount * 100) / 100;
-    let finalAmount = baseAmount;
+      const baseAmount = Math.round(parsedAmount * 100) / 100;
+      let finalAmount = baseAmount;
 
-    if (uniquePaise) {
-      const activeAmounts = new Set(
-        db.orders.filter((o) => o.status === 'PENDING').map((o) => o.amount.toFixed(2))
-      );
-      for (let p = 0; p <= 99; p++) {
-        const candidate = Math.round((baseAmount + p / 100) * 100) / 100;
-        if (!activeAmounts.has(candidate.toFixed(2))) {
-          finalAmount = candidate;
-          break;
+      if (uniquePaise) {
+        const activeAmounts = new Set(
+          db.orders.filter((o) => o.status === 'PENDING').map((o) => o.amount.toFixed(2))
+        );
+        for (let p = 0; p <= 99; p++) {
+          const candidate = Math.round((baseAmount + p / 100) * 100) / 100;
+          if (!activeAmounts.has(candidate.toFixed(2))) {
+            finalAmount = candidate;
+            break;
+          }
         }
       }
-    }
 
-    const orderId = `FAM_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const createdAtMs = Date.now();
-    const expiresAt = new Date(createdAtMs + expiryMinutes * 60 * 1000).toISOString();
-    const upiId = getUpiId();
-    const merchantName = getMerchantName();
-    const cleanNote = String(note || orderId).trim().slice(0, 80);
+      const orderId = `FAM_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const createdAtMs = Date.now();
+      const expiresAt = new Date(createdAtMs + expiryMinutes * 60 * 1000).toISOString();
+      const upiId = getUpiId();
+      const merchantName = getMerchantName();
+      const cleanNote = String(note || orderId).trim().slice(0, 80);
 
-    const upiParams = new URLSearchParams({
-      pa: upiId,
-      pn: merchantName,
-      am: finalAmount.toFixed(2),
-      cu: 'INR',
-      tn: cleanNote,
-    });
+      const upiParams = new URLSearchParams({
+        pa: upiId,
+        pn: merchantName,
+        am: finalAmount.toFixed(2),
+        cu: 'INR',
+        tn: cleanNote,
+      });
 
-    const order = {
-      orderId,
-      sessionId: orderId,
-      deviceId,
-      baseAmount,
-      amount: finalAmount,
-      upiId,
-      merchantName,
-      note: cleanNote,
-      metadata,
-      status: 'PENDING',
-      latePayment: false,
-      upiLink: `upi://pay?${upiParams.toString()}`,
-      createdAt: new Date(createdAtMs).toISOString(),
-      expiresAt,
-      paidAt: null,
-      transactionId: null,
-      utr: null,
-      sender: null,
-      payerVpa: null,
-    };
+      const created = {
+        orderId,
+        sessionId: orderId,
+        deviceId,
+        baseAmount,
+        amount: finalAmount,
+        upiId,
+        merchantName,
+        note: cleanNote,
+        metadata,
+        status: 'PENDING',
+        latePayment: false,
+        upiLink: `upi://pay?${upiParams.toString()}`,
+        createdAt: new Date(createdAtMs).toISOString(),
+        expiresAt,
+        paidAt: null,
+        transactionId: null,
+        utr: null,
+        sender: null,
+        payerVpa: null,
+      };
 
-    db.orders.unshift(order);
-    if (db.orders.length > 500) {
-      db.orders = db.orders.slice(0, 500);
-    }
-    writeDb(db, dataDir);
+      db.orders.unshift(created);
+      if (db.orders.length > 500) {
+        db.orders = db.orders.slice(0, 500);
+      }
+      return created;
+    }, dataDir);
     return order;
   }
 
@@ -149,14 +150,29 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
     return res.status(201).json({ ok: true, order });
   });
 
-  // 2. Check order / session status
-  router.get('/api/orders/:orderId', (req, res) => {
-    const db = readDb(dataDir);
-    if (expireOldOrders(db, getExpiryMinutes())) {
-      writeDb(db, dataDir);
+  // 2. Check order / session status (also nudges Gmail poll if pending and poller is stale)
+  router.get('/api/orders/:orderId', async (req, res) => {
+    const expiryMinutes = getExpiryMinutes();
+    let order = readDb(dataDir).orders.find((o) => o.orderId === req.params.orderId);
+    if (!order) {
+      return res.status(404).json({ ok: false, error: 'Order not found' });
     }
 
-    const order = db.orders.find((o) => o.orderId === req.params.orderId);
+    const lastPollMs = emailPollerState.lastPollAt ? Date.parse(emailPollerState.lastPollAt) : 0;
+    if (
+      order.status === 'PENDING' &&
+      process.env.GMAIL_USER &&
+      process.env.GMAIL_APP_PASSWORD &&
+      Date.now() - lastPollMs >= 4000
+    ) {
+      await pollGmailOnce({ expiryMinutes }).catch(() => null);
+    }
+
+    const { result: refreshed } = updateDb((db) => {
+      expireOldOrders(db, expiryMinutes);
+      return db.orders.find((o) => o.orderId === req.params.orderId) || null;
+    }, dataDir);
+    order = refreshed;
     if (!order) {
       return res.status(404).json({ ok: false, error: 'Order not found' });
     }
@@ -184,19 +200,24 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
 
   // 3. Permanently cancel an unpaid payment session
   router.post('/api/orders/:orderId/cancel', (req, res) => {
-    const db = readDb(dataDir);
-    const order = db.orders.find((o) => o.orderId === req.params.orderId);
-    if (!order) {
+    const { result } = updateDb((db) => {
+      const order = db.orders.find((o) => o.orderId === req.params.orderId);
+      if (!order) return { error: 404 };
+      if (order.status === 'PAID') return { error: 400 };
+
+      order.status = 'CANCELLED';
+      order.cancelledAt = new Date().toISOString();
+      return { order };
+    }, dataDir);
+
+    if (result.error === 404) {
       return res.status(404).json({ ok: false, error: 'Order not found' });
     }
-    if (order.status === 'PAID') {
+    if (result.error === 400) {
       return res.status(400).json({ ok: false, error: 'Order is already paid' });
     }
 
-    order.status = 'CANCELLED';
-    order.cancelledAt = new Date().toISOString();
-    writeDb(db, dataDir);
-
+    const { order } = result;
     return res.json({
       ok: true,
       orderId: order.orderId,
@@ -207,11 +228,11 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
 
   // 4. List recent orders (protected)
   router.get('/api/orders', requireApiKey, (_req, res) => {
-    const db = readDb(dataDir);
-    if (expireOldOrders(db, getExpiryMinutes())) {
-      writeDb(db, dataDir);
-    }
-    res.json({ ok: true, orders: db.orders.slice(0, 50) });
+    const { result: orders } = updateDb((db) => {
+      expireOldOrders(db, getExpiryMinutes());
+      return db.orders.slice(0, 50);
+    }, dataDir);
+    res.json({ ok: true, orders });
   });
 
   // 5. MacroDroid / Tasker Android Notification Webhook (+ Luxe Store bridge)
@@ -230,9 +251,6 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
       });
     }
 
-    const db = readDb(dataDir);
-    expireOldOrders(db, getExpiryMinutes());
-
     const txId = `TX_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const transaction = {
       txId,
@@ -247,7 +265,13 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
       matchedOrderId: null,
     };
 
-    const matchedOrder = matchOrderForTransaction(db, transaction);
+    const { result: matchedOrder } = updateDb((db) => {
+      expireOldOrders(db, getExpiryMinutes());
+      const matched = matchOrderForTransaction(db, transaction);
+      db.transactions.unshift(transaction);
+      return matched;
+    }, dataDir);
+
     const luxeResult = await forwardCreditToLuxeStore({
       amount: parsed.amount,
       utr: parsed.utr,
@@ -262,9 +286,12 @@ export function createGatewayApp({ dataDir = '', fetchImpl = globalThis.fetch } 
       fetchImpl,
     });
 
-    transaction.luxeForwarded = Boolean(luxeResult?.ok);
-    db.transactions.unshift(transaction);
-    writeDb(db, dataDir);
+    if (luxeResult?.ok) {
+      updateDb((db) => {
+        const row = db.transactions.find((t) => t.txId === txId);
+        if (row) row.luxeForwarded = true;
+      }, dataDir);
+    }
 
     return res.json({
       ok: true,

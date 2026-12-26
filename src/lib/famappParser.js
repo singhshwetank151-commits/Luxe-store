@@ -2,7 +2,10 @@
 
 const DEBIT_KEYWORDS = [
   'you sent',
+  'you paid',
+  'your payment of',
   'paid to',
+  'sent to',
   'debited',
   'failed',
   'declined',

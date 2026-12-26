@@ -2,40 +2,42 @@
  * Parses incoming Android notification or email text from FamApp (FamPay) or UPI apps.
  * Returns { isCredit, amount, sender, utr, orderNumber, payerVpa, raw } or null.
  */
+const DEBIT_KEYWORDS = [
+  'you sent',
+  'you paid',
+  'your payment of',
+  'paid to',
+  'sent to',
+  'debited',
+  'failed',
+  'declined',
+  'requested',
+  'requesting',
+  'otp',
+];
+
+const CREDIT_KEYWORDS = [
+  'received',
+  'credited',
+  'sent you',
+  'paid you',
+  'added to',
+  'got ₹',
+  'got rs',
+  'deposited',
+];
+
 export function parseFamNotification({ title = '', text = '' } = {}) {
   const combined = `${title} ${text}`.replace(/\s+/g, ' ').trim();
   if (!combined) return null;
 
   const lower = combined.toLowerCase();
 
-  // Ignore outgoing / failed / request notifications
-  const debitKeywords = [
-    'you sent',
-    'paid to',
-    'debited',
-    'failed',
-    'declined',
-    'requested',
-    'requesting',
-    'otp',
-  ];
-  if (debitKeywords.some((kw) => lower.includes(kw))) {
+  if (DEBIT_KEYWORDS.some((kw) => lower.includes(kw))) {
     return null;
   }
 
-  // Must look like an incoming payment
-  const creditKeywords = [
-    'received',
-    'credited',
-    'sent you',
-    'paid you',
-    'added to',
-    'got ₹',
-    'got rs',
-    'deposited',
-  ];
-  const isCredit = creditKeywords.some((kw) => lower.includes(kw));
-  if (!isCredit) {
+  if (!CREDIT_KEYWORDS.some((kw) => lower.includes(kw))) {
     return null;
   }
 
@@ -50,14 +52,18 @@ export function parseFamNotification({ title = '', text = '' } = {}) {
     return null;
   }
 
-  // Extract sender if "from <Name>" is present
+  // Extract sender if "from <Name>" is present (ignoring SMTP/IP-like tokens)
   const senderMatch = combined.match(
-    /from\s+([A-Za-z0-9 ._-]{2,40}?)(?:\s+(?:on|via|for|utr|ref)|[.!]|$)/i
+    /from\s+([A-Za-z][A-Za-z0-9 ._-]{1,39}?)(?:\s+(?:on|via|for|utr|ref|with|in)|[.!]|$)/i
   );
-  const sender = senderMatch ? senderMatch[1].trim() : null;
+  const candidateSender = senderMatch ? senderMatch[1].trim() : null;
+  const sender =
+    candidateSender && !/^c\d+-\d+$/i.test(candidateSender) ? candidateSender : null;
 
-  // Extract UTR / Ref number if present
-  const utrMatch = combined.match(/(?:utr|ref(?:\s*no\.?)?)[:\s#-]*([A-Za-z0-9]{8,24})/i);
+  // Extract UTR / Ref / Transaction ID if present
+  const utrMatch = combined.match(
+    /(?:utr|ref(?:\s*no\.?)?|transaction\s*id)[:\s#-]*([A-Za-z0-9]{8,24})/i
+  );
   const utr = utrMatch ? utrMatch[1].trim().toUpperCase() : null;
 
   // Extract Luxe Store / FamApp order remark when present

@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { extractCleanEmailText } from '../famapp-gateway/src/emailPoller.js';
 import { parseFamNotification } from '../famapp-gateway/src/parser.js';
 import { createGatewayApp } from '../famapp-gateway/src/server.js';
-import { expireOldOrders, matchOrderForTransaction } from '../famapp-gateway/src/store.js';
+import { expireOldOrders, matchOrderForTransaction, updateDb, writeDb } from '../famapp-gateway/src/store.js';
 import { parseFamAppNotification } from '../src/lib/famappParser.js';
 
 test('parseFamAppNotification extracts amount, sender, and UTR from FamApp credit alert', () => {
@@ -55,11 +56,58 @@ test('parseFamAppNotification ignores debits, payment requests, failures, and OT
     { title: 'FamPay', text: 'Payment failed for ₹499.12' },
     { title: 'FamPay', text: 'Aarav is requesting ₹200.00 on FamApp' },
     { title: 'FamPay', text: 'Your OTP is 482910. Received request check.' },
+    { title: 'FamPay', text: 'Your payment of ₹1.00 is successful to Test Merchant' },
     { title: 'FamPay', text: 'Welcome to FamApp!' },
   ];
 
   for (const payload of ignoredCases) {
     assert.equal(parseFamAppNotification(payload), null, `Expected null for: ${payload.text}`);
+    assert.equal(parseFamNotification(payload), null, `Expected gateway parser null for: ${payload.text}`);
+  }
+});
+
+test('extractCleanEmailText strips SMTP Received headers and decodes quoted-printable FamX emails', () => {
+  const rawEmail = [
+    'Delivered-To: merchant@gmail.com',
+    'Received: by 2002:a05:6a10:e2c3 with SMTP id abc123 (c180-113); Sat, 26 Dec 2026',
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: quoted-printable',
+    '',
+    '<html><head><style>body{color:#000}</style></head><body>',
+    '<p>You received =E2=82=B91.00 in your FamX account from Rahul Sharma via UPI. Ref: 412398765432.</p>',
+    '</body></html>',
+  ].join('\r\n');
+
+  const bodyText = extractCleanEmailText(rawEmail);
+  assert.equal(bodyText.includes('Delivered-To'), false);
+  assert.equal(bodyText.includes('c180-113'), false);
+
+  const parsed = parseFamNotification({
+    title: 'You received ₹1.0 in your FamX account',
+    text: bodyText,
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.amount, 1);
+  assert.equal(parsed.sender, 'Rahul Sharma');
+  assert.equal(parsed.utr, '412398765432');
+});
+
+test('updateDb preserves concurrent checkout sessions instead of clobbering db.json', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'famapp-atomic-db-'));
+  try {
+    writeDb({ orders: [], transactions: [], processedEmailIds: [] }, tempDir);
+    updateDb((db) => {
+      db.orders.push({ orderId: 'FAM_11112222', status: 'PENDING', amount: 1 });
+    }, tempDir);
+    const { db: latest } = updateDb((db) => {
+      db.processedEmailIds.push('msg-1');
+    }, tempDir);
+    assert.equal(latest.orders.length, 1);
+    assert.equal(latest.orders[0].orderId, 'FAM_11112222');
+    assert.deepEqual(latest.processedEmailIds, ['msg-1']);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 

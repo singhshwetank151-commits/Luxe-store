@@ -35,8 +35,23 @@ export async function parseWithAI({ title = '', text = '' } = {}) {
   const combined = `${title} ${text}`.replace(/\s+/g, ' ').trim();
   if (!combined) return null;
 
-  const hintWords = ['₹', 'rs', 'inr', 'upi', 'fam', 'credited', 'received', 'payment', 'paid', 'utr'];
   const lower = combined.toLowerCase();
+  const ignoreWords = [
+    'your payment of',
+    'you sent',
+    'you paid',
+    'paid to',
+    'debited',
+    'failed',
+    'declined',
+    'unsubscribe',
+    'newsletter',
+    'domain prices',
+  ];
+  if (ignoreWords.some((w) => lower.includes(w))) {
+    return null;
+  }
+  const hintWords = ['₹', 'rs', 'inr', 'upi', 'fam', 'credited', 'received', 'paid you', 'utr'];
   if (!hintWords.some((w) => lower.includes(w))) {
     return null;
   }
