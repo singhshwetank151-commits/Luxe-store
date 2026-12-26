@@ -44,7 +44,6 @@ import {
 } from '../lib/security';
 import { AdminCatalogManager } from './admin/AdminCatalogManager';
 import { AdminClientsPanel } from './admin/AdminClientsPanel';
-import { AdminFamappSettings } from './admin/AdminFamappSettings';
 import { AdminNotificationsPanel } from './admin/AdminNotificationsPanel';
 import { AdminStoreSettings } from './admin/AdminStoreSettings';
 import { AdminTrackingPanel } from './admin/AdminTrackingPanel';
@@ -88,7 +87,7 @@ const TABS = [
   { id: 'tracking', label: 'Tracking', icon: Eye },
   { id: 'catalog', label: 'Products & Stock', icon: Package },
   { id: 'notifications', label: 'Push & Cookies', icon: Bell },
-  { id: 'settings', label: 'Gateway & Webhooks', icon: Settings },
+  { id: 'settings', label: 'Store & Webhooks', icon: Settings },
   { id: 'audit', label: 'Clients & Carts', icon: Users },
 ];
 
@@ -1751,18 +1750,16 @@ export function AdminPanel() {
           />
         )}
 
-        {/* TAB 6: FAMPAY GATEWAY & DISCORD WEBHOOKS */}
+        {/* TAB 6: STORE & UPI SETTINGS */}
         {activeTab === 'settings' && (
-          <>
-            <AdminFamappSettings setFeedback={setFeedback} />
-            <AdminStoreSettings
-              key={storeSettings?.id || 'default-settings'}
-              categories={categories}
-              discordWebhooks={discordWebhooks}
-              onUpdated={triggerRefresh}
-              setFeedback={setFeedback}
-            />
-          </>
+          <AdminStoreSettings
+            key={storeSettings?.id || 'default-settings'}
+            settings={storeSettings}
+            categories={categories}
+            discordWebhooks={discordWebhooks}
+            onUpdated={triggerRefresh}
+            setFeedback={setFeedback}
+          />
         )}
 
         {/* TAB 6: CLIENTS, CARTS & AUDIT LOGS */}

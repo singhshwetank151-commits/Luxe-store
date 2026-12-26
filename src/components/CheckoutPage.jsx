@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -7,7 +7,6 @@ import {
   Clock,
   Copy,
   ExternalLink,
-  RefreshCw,
   ShieldCheck,
   Smartphone,
   Upload,
@@ -16,7 +15,7 @@ import {
 import { useAuth, useCart, useRouter } from '../context/storeHooks';
 import { trackJourneyEvent, trackProductEvent } from '../lib/analytics';
 import { formatInr } from '../lib/currency';
-import { isSupabaseConfigured, supabase, supabaseUrl } from '../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   ALLOWED_PROOF_MIME_TYPES,
   buildSafeUpiIntentUrl,
@@ -28,9 +27,6 @@ import {
 import './CheckoutPage.css';
 
 const PAYMENT_WINDOW_SECONDS = 15 * 60;
-const FAMAPP_GATEWAY_BASE = String(
-  import.meta.env.VITE_FAMAPP_GATEWAY_URL || '/famapp-gateway'
-).replace(/\/+$/, '');
 
 function formatCountdown(totalSeconds) {
   const clamped = Math.max(0, totalSeconds);
@@ -68,24 +64,9 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
       'Scan the UPI QR code or transfer the exact invoice amount to our verified UPI ID, then submit your 12-digit UTR reference number below.',
   });
 
-  const [showManualProof, setShowManualProof] = useState(false);
-
-  const [activeOrder, setActiveOrder] = useState(null);
-  const [qrDataUrl, setQrDataUrl] = useState('');
-  const [secondsLeft, setSecondsLeft] = useState(PAYMENT_WINDOW_SECONDS);
-  const [copiedField, setCopiedField] = useState('');
-
-  const [utrNumber, setUtrNumber] = useState('');
-  const [payerUpiId, setPayerUpiId] = useState('');
-  const [customerNote, setCustomerNote] = useState('');
-  const [proofFile, setProofFile] = useState(null);
-  const [proofPreviewUrl, setProofPreviewUrl] = useState('');
-
   const [errorMessage, setErrorMessage] = useState('');
-  const [statusMessage, setStatusMessage] = useState('');
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isSubmittingProof, setIsSubmittingProof] = useState(false);
-  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [confirmationResult, setConfirmationResult] = useState(null);
 
   const submitLockRef = useRef(false);
@@ -150,15 +131,10 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
   }, [proofPreviewUrl]);
 
   const upiIntentUrl = useMemo(() => {
-    if (!activeOrder) return '';
-    if (activeOrder.upiLink && /^upi:\/\/pay\?/i.test(activeOrder.upiLink)) {
-      return activeOrder.upiLink;
-    }
-    const targetUpiId = activeOrder.upiId || storeSettings.upi_id;
-    if (!targetUpiId) return '';
+    if (!activeOrder || !storeSettings.upi_id) return '';
     return buildSafeUpiIntentUrl({
-      upiId: targetUpiId,
-      payeeName: activeOrder.merchantName || storeSettings.upi_display_name || storeSettings.store_name,
+      upiId: storeSettings.upi_id,
+      payeeName: storeSettings.upi_display_name || storeSettings.store_name,
       amount: activeOrder.payableAmount,
       orderNumber: activeOrder.orderNumber,
     });
@@ -206,93 +182,6 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [step, activeOrder?.expiresAt]);
-
-  const invokeUpiGateway = useCallback(async (payload) => {
-    if (!isSupabaseConfigured || !supabase || !supabaseUrl) return null;
-    const { data: sessionData } = await supabase.auth.getSession();
-    const accessToken = sessionData?.session?.access_token;
-    if (!accessToken) return null;
-
-    const res = await withNetworkGuard(
-      fetch(`${supabaseUrl}/functions/v1/gateway-free-upi`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify(payload),
-      }),
-      12000
-    );
-    if (!res.ok) return null;
-    return res.json().catch(() => null);
-  }, []);
-
-  const handleCheckPaymentStatus = useCallback(
-    async (silent = false) => {
-      if (!activeOrder?.dbOrderId || isCheckingStatus) return;
-      if (!silent) {
-        setIsCheckingStatus(true);
-        setStatusMessage('');
-      }
-      try {
-        const result = await invokeUpiGateway({
-          action: 'sync_order_status',
-          order_id: activeOrder.dbOrderId,
-          fam_order_id: activeOrder.famOrderId || undefined,
-        });
-        if (result?.ok && (result.status === 'Paid' || result.payment_status === 'confirmed')) {
-          setConfirmationResult({
-            mode: 'confirmed',
-            orderNumber: activeOrder.orderNumber,
-            amount: activeOrder.payableAmount,
-            utrNumber: result.utr || 'Auto-verified via UPI',
-            customer: activeOrder.customer,
-            items: activeOrder.items,
-          });
-          clearCart();
-          setStep('confirmed');
-          return;
-        }
-        if (!silent) {
-          setStatusMessage(
-            result?.status === 'Review'
-              ? 'Payment proof is under verification by our team.'
-              : 'Payment not detected yet. If you already paid, submit your 12-digit UTR below.'
-          );
-        }
-      } catch {
-        if (!silent) {
-          setStatusMessage('Could not check automated bank status right now. You can submit your UTR below.');
-        }
-      } finally {
-        if (!silent) setIsCheckingStatus(false);
-      }
-    },
-    [activeOrder, clearCart, invokeUpiGateway, isCheckingStatus]
-  );
-
-  const isPaymentExpired = secondsLeft <= 0;
-
-  // Poll gateway-free-upi every 5s + immediately when returning from UPI app (automatic confirmation)
-  useEffect(() => {
-    if (step !== 'payment' || !activeOrder?.dbOrderId || isPaymentExpired) return undefined;
-    const id = window.setInterval(() => {
-      handleCheckPaymentStatus(true);
-    }, 5000);
-    const onResume = () => {
-      if (document.visibilityState === 'visible') {
-        handleCheckPaymentStatus(true);
-      }
-    };
-    window.addEventListener('focus', onResume);
-    document.addEventListener('visibilitychange', onResume);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener('focus', onResume);
-      document.removeEventListener('visibilitychange', onResume);
-    };
-  }, [step, activeOrder?.dbOrderId, isPaymentExpired, handleCheckPaymentStatus]);
 
   const handleCopy = async (field, value) => {
     try {
@@ -407,48 +296,10 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
         ? new Date(orderRes.expires_at).getTime()
         : Date.now() + PAYMENT_WINDOW_SECONDS * 1000;
 
-      // Register matching FamApp Payment Gateway session (uses .env UPI_ID & MERCHANT_NAME directly)
-      let famSession = null;
-      try {
-        const gwRes = await withNetworkGuard(
-          fetch(`${FAMAPP_GATEWAY_BASE}/api/checkout/session`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              amount: payableAmount,
-              orderNumber,
-              note: orderNumber,
-              uniquePaise: false,
-            }),
-          }),
-          10000
-        );
-        if (gwRes.ok) {
-          const gwJson = await gwRes.json().catch(() => null);
-          if (gwJson?.ok && gwJson?.order?.orderId) {
-            famSession = gwJson.order;
-          }
-        }
-      } catch {
-        // Fallback to configured storeSettings if gateway session endpoint is unreachable
-      }
-
-      // Register optional Apps Script bridge non-blockingly
-      invokeUpiGateway({
-        action: 'register_bridge',
-        order_id: dbOrderId,
-      }).catch(() => null);
-
-      setShowManualProof(false);
       setActiveOrder({
         dbOrderId,
         orderNumber,
-        famOrderId: famSession?.orderId || null,
-        upiId: famSession?.upiId || storeSettings.upi_id || '',
-        merchantName: famSession?.merchantName || storeSettings.upi_display_name || storeSettings.store_name,
-        upiLink: famSession?.upiLink || '',
         payableAmount,
-        baseAmount: Number(orderRes.base_amount || payableAmount),
         expiresAt,
         items: validation.quote.items,
         itemCount: validation.quote.itemCount,
@@ -794,8 +645,8 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       <strong>Direct UPI payment (zero gateway fee)</strong>
                     </div>
                     <p>
-                      Pay instantly via GPay, PhonePe, Paytm, or BHIM QR code on the next step, then
-                      verify automatically or submit your 12-digit UTR reference.
+                      Pay via GPay, PhonePe, Paytm, or BHIM QR code on the next step, then submit
+                      your 12-digit UTR reference number for confirmation.
                     </p>
                   </div>
                 </form>
@@ -879,22 +730,17 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                     </div>
                   </div>
 
-                  <div className="chk-auto-listen-bar" role="status" aria-live="polite">
-                    <span className="chk-live-pulse" aria-hidden="true" />
-                    <div>
-                      <strong>Automatic instant verification active</strong>
-                      <small>
-                        Pay the exact amount above via any UPI app—your order confirms
-                        automatically within seconds.
-                      </small>
-                    </div>
-                  </div>
-
                   <p className="chk-upi-copy">{storeSettings.upi_payment_instructions}</p>
 
                   <div className="chk-qr-wrap">
                     <div className="chk-qr-frame">
-                      {qrDataUrl ? (
+                      {storeSettings.upi_qr_image_url ? (
+                        <img
+                          src={storeSettings.upi_qr_image_url}
+                          alt="Merchant UPI QR code"
+                          className="chk-qr-img"
+                        />
+                      ) : qrDataUrl ? (
                         <img
                           src={qrDataUrl}
                           alt={`Scan to pay ${formatInr(activeOrder.payableAmount)} via UPI`}
@@ -902,7 +748,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                         />
                       ) : (
                         <div className="chk-qr-fallback">
-                          Waiting for FamApp Gateway UPI details — check /famapp-gateway/.env UPI_ID.
+                          Configure your UPI ID in Admin Panel Store &amp; Webhooks to display a scannable QR code.
                         </div>
                       )}
                     </div>
@@ -911,13 +757,13 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       <div className="chk-copy-row">
                         <div>
                           <small>Merchant UPI ID</small>
-                          <strong>{activeOrder.upiId || storeSettings.upi_id || 'Configured in Gateway'}</strong>
+                          <strong>{storeSettings.upi_id || 'Not configured'}</strong>
                         </div>
-                        {(activeOrder.upiId || storeSettings.upi_id) && (
+                        {storeSettings.upi_id && (
                           <button
                             type="button"
                             className="chk-copy-btn"
-                            onClick={() => handleCopy('upi', activeOrder.upiId || storeSettings.upi_id)}
+                            onClick={() => handleCopy('upi', storeSettings.upi_id)}
                           >
                             {copiedField === 'upi' ? (
                               <>
@@ -965,141 +811,102 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                           <ExternalLink size={16} strokeWidth={1.5} />
                         </a>
                       )}
-
-                      {activeOrder.dbOrderId && (
-                        <button
-                          type="button"
-                          className="chk-secondary-btn chk-full-btn"
-                          disabled={isCheckingStatus}
-                          onClick={() => handleCheckPaymentStatus(false)}
-                        >
-                          <RefreshCw
-                            size={16}
-                            strokeWidth={1.5}
-                            className={isCheckingStatus ? 'chk-spin' : ''}
-                          />
-                          <span>
-                            {isCheckingStatus ? 'Checking bank status...' : 'Check payment status'}
-                          </span>
-                        </button>
-                      )}
                     </div>
                   </div>
 
-                  {statusMessage && (
-                    <div className="chk-alert chk-alert-info" role="status">
-                      {statusMessage}
-                    </div>
-                  )}
+                  {/* Manual UTR & Screenshot Verification Form */}
+                  <form id="luxe-upi-proof-form" className="chk-proof-form" onSubmit={handleSubmitProof}>
+                    <h2 className="chk-section-title">Submit UPI verification proof</h2>
+                    <div className="chk-form-grid">
+                      <label className="chk-field">
+                        <span>12-digit UTR / UPI reference number</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={24}
+                          placeholder="e.g. 432198765432"
+                          value={utrNumber}
+                          onChange={(e) => setUtrNumber(e.target.value)}
+                        />
+                      </label>
 
-                  <div className="chk-manual-toggle-wrap">
-                    <button
-                      type="button"
-                      className="chk-manual-toggle-btn"
-                      onClick={() => setShowManualProof((prev) => !prev)}
-                      aria-expanded={showManualProof}
-                    >
-                      {showManualProof
-                        ? 'Hide manual UTR proof form'
-                        : "Already paid and didn't auto-confirm? Submit 12-digit UTR manually"}
-                    </button>
-                  </div>
+                      <label className="chk-field">
+                        <span>Your UPI ID (optional)</span>
+                        <input
+                          type="text"
+                          maxLength={96}
+                          placeholder="yourname@okaxis"
+                          value={payerUpiId}
+                          onChange={(e) => setPayerUpiId(e.target.value)}
+                        />
+                      </label>
 
-                  {/* Optional Manual UTR & Screenshot Fallback */}
-                  {showManualProof && (
-                    <form id="luxe-upi-proof-form" className="chk-proof-form" onSubmit={handleSubmitProof}>
-                      <h2 className="chk-section-title">Submit UPI verification proof</h2>
-                      <div className="chk-form-grid">
-                        <label className="chk-field">
-                          <span>12-digit UTR / UPI reference number</span>
-                          <input
-                            type="text"
-                            required
-                            maxLength={24}
-                            placeholder="e.g. 432198765432"
-                            value={utrNumber}
-                            onChange={(e) => setUtrNumber(e.target.value)}
-                          />
-                        </label>
-
-                        <label className="chk-field">
-                          <span>Your UPI ID (optional)</span>
-                          <input
-                            type="text"
-                            maxLength={96}
-                            placeholder="yourname@okaxis"
-                            value={payerUpiId}
-                            onChange={(e) => setPayerUpiId(e.target.value)}
-                          />
-                        </label>
-
-                        <div className="chk-field chk-full">
-                          <span>Payment screenshot (optional, JPEG / PNG / WebP up to 5 MB)</span>
-                          <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            className="chk-file-input"
-                            onChange={handleFileChange}
-                          />
-                          {proofPreviewUrl ? (
-                            <div className="chk-proof-preview">
-                              <img src={proofPreviewUrl} alt="Selected payment receipt" />
-                              <div className="chk-proof-meta">
-                                <strong>{proofFile?.name}</strong>
-                                <small>
-                                  {((proofFile?.size || 0) / 1024).toFixed(0)} KB
-                                </small>
-                              </div>
-                              <button
-                                type="button"
-                                className="chk-icon-close"
-                                aria-label="Remove screenshot"
-                                onClick={handleClearFile}
-                              >
-                                <X size={16} strokeWidth={1.5} />
-                              </button>
+                      <div className="chk-field chk-full">
+                        <span>Payment screenshot (optional, JPEG / PNG / WebP up to 5 MB)</span>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="chk-file-input"
+                          onChange={handleFileChange}
+                        />
+                        {proofPreviewUrl ? (
+                          <div className="chk-proof-preview">
+                            <img src={proofPreviewUrl} alt="Selected payment receipt" />
+                            <div className="chk-proof-meta">
+                              <strong>{proofFile?.name}</strong>
+                              <small>
+                                {((proofFile?.size || 0) / 1024).toFixed(0)} KB
+                              </small>
                             </div>
-                          ) : (
                             <button
                               type="button"
-                              className="chk-upload-trigger"
-                              onClick={() => fileInputRef.current?.click()}
+                              className="chk-icon-close"
+                              aria-label="Remove screenshot"
+                              onClick={handleClearFile}
                             >
-                              <Upload size={16} strokeWidth={1.5} />
-                              <span>Attach payment screenshot</span>
+                              <X size={16} strokeWidth={1.5} />
                             </button>
-                          )}
-                        </div>
-
-                        <label className="chk-field chk-full">
-                          <span>Note for treasury desk (optional)</span>
-                          <input
-                            type="text"
-                            maxLength={240}
-                            placeholder="Paid from HDFC GPay account"
-                            value={customerNote}
-                            onChange={(e) => setCustomerNote(e.target.value)}
-                          />
-                        </label>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="chk-upload-trigger"
+                            onClick={() => fileInputRef.current?.click()}
+                          >
+                            <Upload size={16} strokeWidth={1.5} />
+                            <span>Attach payment screenshot</span>
+                          </button>
+                        )}
                       </div>
 
-                      <div className="chk-sticky-cta-bar">
-                        <div className="chk-sticky-total">
-                          <span>Invoice {activeOrder.orderNumber}</span>
-                          <strong>{formatInr(activeOrder.payableAmount)}</strong>
-                        </div>
-                        <button
-                          type="submit"
-                          form="luxe-upi-proof-form"
-                          disabled={isSubmittingProof}
-                          className="chk-primary-btn chk-full-btn"
-                        >
-                          {isSubmittingProof ? 'Submitting proof...' : 'Submit payment proof'}
-                        </button>
+                      <label className="chk-field chk-full">
+                        <span>Note for treasury desk (optional)</span>
+                        <input
+                          type="text"
+                          maxLength={240}
+                          placeholder="Paid from HDFC GPay account"
+                          value={customerNote}
+                          onChange={(e) => setCustomerNote(e.target.value)}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="chk-sticky-cta-bar">
+                      <div className="chk-sticky-total">
+                        <span>Invoice {activeOrder.orderNumber}</span>
+                        <strong>{formatInr(activeOrder.payableAmount)}</strong>
                       </div>
-                    </form>
-                  )}
+                      <button
+                        type="submit"
+                        form="luxe-upi-proof-form"
+                        disabled={isSubmittingProof}
+                        className="chk-primary-btn chk-full-btn"
+                      >
+                        {isSubmittingProof ? 'Submitting proof...' : 'Submit payment proof'}
+                      </button>
+                    </div>
+                  </form>
                 </section>
 
                 {/* Right Column: Locked Order Summary */}
