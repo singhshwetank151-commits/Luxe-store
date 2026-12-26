@@ -1762,7 +1762,7 @@ export function AdminPanel() {
               onUpdated={triggerRefresh}
               setFeedback={setFeedback}
             />
-            <AdminFamappSettings setFeedback={setFeedback} />
+            <AdminFamappSettings settings={storeSettings} setFeedback={setFeedback} />
           </>
         )}
 

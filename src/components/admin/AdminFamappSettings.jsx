@@ -8,6 +8,7 @@ import {
   KeyRound,
   RefreshCw,
   Send,
+  Settings,
   Smartphone,
   Zap,
 } from 'lucide-react';
@@ -30,7 +31,7 @@ function formatEventTime(value) {
   }
 }
 
-export function AdminFamappSettings({ setFeedback }) {
+export function AdminFamappSettings({ settings, setFeedback }) {
   const [webhookSecret, setWebhookSecret] = useState('');
   const [autoEnabled, setAutoEnabled] = useState(true);
   const [updatedAt, setUpdatedAt] = useState(null);
@@ -178,6 +179,47 @@ export function AdminFamappSettings({ setFeedback }) {
   const maskedSecret = webhookSecret
     ? `${webhookSecret.slice(0, 6)}${'•'.repeat(Math.max(8, webhookSecret.length - 10))}${webhookSecret.slice(-4)}`
     : 'Loading...';
+
+  const envPreviewText = useMemo(() => {
+    const upi = settings?.upi_id || 'shw2100@ibl';
+    const merchant = settings?.store_name || 'TIMESSELLERS';
+    const secretLine = revealSecret ? webhookSecret : maskedSecret;
+    return [
+      'PORT=3000',
+      'BASE_PATH=/famapp-gateway',
+      'API_KEY=change-this-to-a-strong-secret-key',
+      `UPI_ID=${upi}`,
+      `MERCHANT_NAME=${merchant}`,
+      'ORDER_EXPIRY_MINUTES=15',
+      'GMAIL_USER=',
+      'GMAIL_APP_PASSWORD=',
+      'EMAIL_POLL_SECONDS=15',
+      'FREEMODEL_API_KEYS=',
+      'FREEMODEL_MODELS=claude-haiku-5.5,gpt-6-luna,glm-5.3-flash,deepseek-v4.1-flash-1017',
+      `LUXE_WEBHOOK_URL=${webhookUrl}`,
+      `LUXE_WEBHOOK_SECRET=${secretLine}`,
+    ].join('\n');
+  }, [settings?.upi_id, settings?.store_name, webhookUrl, webhookSecret, maskedSecret, revealSecret]);
+
+  const envCopyText = useMemo(() => {
+    const upi = settings?.upi_id || 'shw2100@ibl';
+    const merchant = settings?.store_name || 'TIMESSELLERS';
+    return [
+      'PORT=3000',
+      'BASE_PATH=/famapp-gateway',
+      'API_KEY=change-this-to-a-strong-secret-key',
+      `UPI_ID=${upi}`,
+      `MERCHANT_NAME=${merchant}`,
+      'ORDER_EXPIRY_MINUTES=15',
+      'GMAIL_USER=',
+      'GMAIL_APP_PASSWORD=',
+      'EMAIL_POLL_SECONDS=15',
+      'FREEMODEL_API_KEYS=',
+      'FREEMODEL_MODELS=claude-haiku-5.5,gpt-6-luna,glm-5.3-flash,deepseek-v4.1-flash-1017',
+      `LUXE_WEBHOOK_URL=${webhookUrl}`,
+      `LUXE_WEBHOOK_SECRET=${webhookSecret}`,
+    ].join('\n');
+  }, [settings?.upi_id, settings?.store_name, webhookUrl, webhookSecret]);
 
   return (
     <section className="adm-panel adm-famapp-panel" aria-label="FamApp Zero-Approval Auto-UPI Gateway">
@@ -417,7 +459,9 @@ export function AdminFamappSettings({ setFeedback }) {
                 const isOk =
                   ev.processing_status === 'confirmed' ||
                   ev.processing_status === 'matched' ||
-                  ev.event_type === 'bank_credit_confirmed';
+                  ev.processing_status === 'processed' ||
+                  ev.event_type === 'bank_credit_confirmed' ||
+                  ev.event_type === 'bank_credit_matched';
                 return (
                   <div className="adm-famapp-event" key={ev.id}>
                     <div className="adm-famapp-event-top">
@@ -440,6 +484,35 @@ export function AdminFamappSettings({ setFeedback }) {
               })}
             </div>
           )}
+        </div>
+
+        {/* Card 5: cPanel / Node.js famapp-gateway .env Generator */}
+        <div className="adm-famapp-card" style={{ gridColumn: '1 / -1' }}>
+          <div className="adm-famapp-card-head">
+            <h3>
+              <Settings size={15} strokeWidth={1.6} />
+              <span>cPanel / Node.js App (famapp-gateway .env)</span>
+            </h3>
+            <button
+              type="button"
+              className="adm-secondary-btn"
+              onClick={() => handleCopy('env', envCopyText)}
+              disabled={!webhookSecret}
+            >
+              {copiedKey === 'env' ? <Check size={14} /> : <Copy size={14} />}
+              <span>{copiedKey === 'env' ? 'Copied .env' : 'Copy Complete .env'}</span>
+            </button>
+          </div>
+
+          <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+            Supports the full <strong>famapp-gateway</strong> Node.js server (Gmail{' '}
+            <code>INBOX</code> + <code>[Gmail]/Spam</code> IMAP poller, <code>freemodel.in</code> AI
+            fallback, MacroDroid webhook at{' '}
+            <code>https://luxestore.rz.pe/famapp-gateway/api/webhook/notification</code>, and instant
+            bridging into Luxe Store checkout).
+          </p>
+
+          <pre className="adm-famapp-pre">{envPreviewText}</pre>
         </div>
       </div>
     </section>
