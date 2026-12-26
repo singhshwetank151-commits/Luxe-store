@@ -44,6 +44,7 @@ import {
 } from '../lib/security';
 import { AdminCatalogManager } from './admin/AdminCatalogManager';
 import { AdminClientsPanel } from './admin/AdminClientsPanel';
+import { AdminFamappSettings } from './admin/AdminFamappSettings';
 import { AdminNotificationsPanel } from './admin/AdminNotificationsPanel';
 import { AdminStoreSettings } from './admin/AdminStoreSettings';
 import { AdminTrackingPanel } from './admin/AdminTrackingPanel';
@@ -1752,14 +1753,17 @@ export function AdminPanel() {
 
         {/* TAB 6: STORE & UPI SETTINGS */}
         {activeTab === 'settings' && (
-          <AdminStoreSettings
-            key={storeSettings?.id || 'default-settings'}
-            settings={storeSettings}
-            categories={categories}
-            discordWebhooks={discordWebhooks}
-            onUpdated={triggerRefresh}
-            setFeedback={setFeedback}
-          />
+          <>
+            <AdminStoreSettings
+              key={storeSettings?.id || 'default-settings'}
+              settings={storeSettings}
+              categories={categories}
+              discordWebhooks={discordWebhooks}
+              onUpdated={triggerRefresh}
+              setFeedback={setFeedback}
+            />
+            <AdminFamappSettings setFeedback={setFeedback} />
+          </>
         )}
 
         {/* TAB 6: CLIENTS, CARTS & AUDIT LOGS */}

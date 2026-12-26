@@ -29,15 +29,6 @@ import './CheckoutPage.css';
 
 const PAYMENT_WINDOW_SECONDS = 15 * 60;
 
-function generateOrderNumber() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `LS-${y}${m}${d}-${suffix}`;
-}
-
 function formatCountdown(totalSeconds) {
   const clamped = Math.max(0, totalSeconds);
   const mins = String(Math.floor(clamped / 60)).padStart(2, '0');
@@ -74,6 +65,12 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
       'Scan the UPI QR code or transfer the exact invoice amount to our verified UPI ID, then submit your 12-digit UTR reference number below.',
   });
 
+  const [shippingSettings, setShippingSettings] = useState({
+    free_shipping_threshold: 499,
+    standard_shipping_charge: 79,
+  });
+  const [showManualProof, setShowManualProof] = useState(false);
+
   const [activeOrder, setActiveOrder] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(PAYMENT_WINDOW_SECONDS);
@@ -106,21 +103,28 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
     }
   }, [items]);
 
-  // Load live merchant UPI settings from Supabase store_settings
+  // Load live merchant UPI & shipping settings from Supabase
   useEffect(() => {
     let active = true;
     if (!isSupabaseConfigured || !supabase) return undefined;
 
     (async () => {
       try {
-        const { data } = await withNetworkGuard(
-          supabase
-            .from('store_settings')
-            .select(
-              'store_name, upi_id, upi_display_name, upi_qr_image_url, upi_payment_instructions'
-            )
-            .limit(1)
-            .maybeSingle(),
+        const [{ data }, { data: shipData }] = await withNetworkGuard(
+          Promise.all([
+            supabase
+              .from('store_settings')
+              .select(
+                'store_name, upi_id, upi_display_name, upi_qr_image_url, upi_payment_instructions'
+              )
+              .limit(1)
+              .maybeSingle(),
+            supabase
+              .from('shipping_settings')
+              .select('free_shipping_threshold, standard_shipping_charge')
+              .limit(1)
+              .maybeSingle(),
+          ]),
           10000
         );
         if (active && data) {
@@ -133,6 +137,12 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
             upi_payment_instructions:
               data.upi_payment_instructions || prev.upi_payment_instructions,
           }));
+        }
+        if (active && shipData) {
+          setShippingSettings({
+            free_shipping_threshold: Number(shipData.free_shipping_threshold ?? 499),
+            standard_shipping_charge: Number(shipData.standard_shipping_charge ?? 79),
+          });
         }
       } catch {
         // Keep safe defaults if offline
@@ -272,13 +282,24 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
   const isPaymentExpired = secondsLeft <= 0;
 
-  // Poll gateway-free-upi every 12 seconds while awaiting UPI credit
+  // Poll gateway-free-upi every 5s + immediately when returning from UPI app (automatic confirmation)
   useEffect(() => {
     if (step !== 'payment' || !activeOrder?.dbOrderId || isPaymentExpired) return undefined;
     const id = window.setInterval(() => {
       handleCheckPaymentStatus(true);
-    }, 12000);
-    return () => window.clearInterval(id);
+    }, 5000);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        handleCheckPaymentStatus(true);
+      }
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
+    };
   }, [step, activeOrder?.dbOrderId, isPaymentExpired, handleCheckPaymentStatus]);
 
   const handleCopy = async (field, value) => {
@@ -329,12 +350,19 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
     if (submitLockRef.current) return;
     setErrorMessage('');
 
-    if (!isAuthenticated) {
+    if (!isAuthenticated || !supabase) {
       setErrorMessage('Sign in with Google before starting a UPI checkout.');
       return;
     }
 
-    const cityPostal = [city.trim(), stateName.trim(), postalCode.trim()].filter(Boolean).join(', ');
+    const cleanPin = postalCode.trim().replace(/\D+/g, '');
+    if (!/^[1-9][0-9]{5}$/.test(cleanPin)) {
+      setErrorMessage('Please enter a valid 6-digit Indian PIN code (e.g. 400001).');
+      return;
+    }
+
+    const cleanState = stateName.trim() || city.trim();
+    const cityPostal = [city.trim(), cleanState, cleanPin].filter(Boolean).join(', ');
     const validation = validateCheckoutSubmission({
       items,
       customerName,
@@ -353,94 +381,66 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
     setIsCreatingOrder(true);
 
     try {
-      const orderNumber = generateOrderNumber();
-      const expiresAt = Date.now() + PAYMENT_WINDOW_SECONDS * 1000;
-      const payableAmount = validation.quote.total;
-      let dbOrderId = null;
+      const { data: orderRes, error: orderRpcErr } = await withNetworkGuard(
+        supabase.rpc('create_order_secure', {
+          p_items: items.map((item) => ({
+            product_id: item.productId,
+            quantity: item.quantity,
+          })),
+          p_delivery_address: {
+            full_name: validation.customer.fullName,
+            phone: validation.customer.phone,
+            email: validation.customer.email,
+            house_building: validation.customer.shippingAddress,
+            street: validation.customer.shippingAddress,
+            landmark: deliveryNotes.trim().slice(0, 120) || null,
+            city: city.trim(),
+            state: cleanState,
+            pin_code: cleanPin,
+            country: 'India',
+          },
+          p_payment_method: 'upi_qr',
+        }),
+        18000
+      );
 
-      if (isSupabaseConfigured && supabase && user?.id) {
-        try {
-          const { data: createdOrder, error: orderErr } = await withNetworkGuard(
-            supabase
-              .from('orders')
-              .insert({
-                order_number: orderNumber,
-                user_id: user.id,
-                customer_snapshot: {
-                  full_name: validation.customer.fullName,
-                  email: validation.customer.email,
-                  phone: validation.customer.phone,
-                },
-                delivery_address_snapshot: {
-                  street: validation.customer.shippingAddress,
-                  city: city.trim(),
-                  state: stateName.trim(),
-                  postal_code: postalCode.trim(),
-                  country: 'India',
-                  notes: deliveryNotes.trim().slice(0, 200) || null,
-                },
-                final_amount: payableAmount,
-                unique_payable_amount: payableAmount,
-                currency: 'INR',
-                payment_method: 'upi',
-                payment_status: 'pending_payment',
-                delivery_status: 'pending_payment',
-                payment_expires_at: new Date(expiresAt).toISOString(),
-              })
-              .select('id, order_number, unique_payable_amount, final_amount, payment_expires_at')
-              .single(),
-            15000
-          );
-
-          if (!orderErr && createdOrder?.id) {
-            dbOrderId = createdOrder.id;
-
-            await supabase.from('order_items').insert(
-              validation.quote.items.map((item) => ({
-                order_id: dbOrderId,
-                product_name_snapshot: item.title,
-                sku_snapshot: item.variantId,
-                quantity: item.quantity,
-                unit_price: item.price,
-                total_price: item.lineTotal,
-              }))
-            );
-
-            await supabase.from('payments').insert({
-              order_id: dbOrderId,
-              amount: payableAmount,
-              currency: 'INR',
-              method: 'upi',
-              status: 'pending',
-            });
-
-            // Register with gateway-free-upi bridge for automatic bank credit detection
-            await invokeUpiGateway({
-              action: 'register_bridge',
-              order_id: dbOrderId,
-            }).catch(() => null);
-          }
-        } catch {
-          // Proceed with client order reference if direct DB insert is restricted
-        }
+      if (orderRpcErr || !orderRes?.order_id) {
+        throw new Error(orderRpcErr?.message || 'Unable to create verified checkout invoice.');
       }
 
+      const dbOrderId = orderRes.order_id;
+      const orderNumber = orderRes.order_number;
+      const payableAmount = Number(orderRes.unique_payable_amount ?? orderRes.final_amount);
+      const paisaDiscount = Number(orderRes.paisa_code_discount || 0);
+      const expiresAt = orderRes.expires_at
+        ? new Date(orderRes.expires_at).getTime()
+        : Date.now() + PAYMENT_WINDOW_SECONDS * 1000;
+
+      // Register optional Apps Script bridge non-blockingly; MacroDroid/Supabase works immediately regardless
+      invokeUpiGateway({
+        action: 'register_bridge',
+        order_id: dbOrderId,
+      }).catch(() => null);
+
+      setShowManualProof(false);
       setActiveOrder({
         dbOrderId,
         orderNumber,
         payableAmount,
+        baseAmount: Number(orderRes.base_amount || payableAmount),
+        paisaDiscount,
         expiresAt,
         items: validation.quote.items,
         itemCount: validation.quote.itemCount,
         customer: {
           ...validation.customer,
           city: city.trim(),
-          state: stateName.trim(),
-          postalCode: postalCode.trim(),
+          state: cleanState,
+          postalCode: cleanPin,
           deliveryNotes: deliveryNotes.trim(),
         },
       });
-      setSecondsLeft(PAYMENT_WINDOW_SECONDS);
+      setSecondsLeft(Math.max(0, Math.floor((expiresAt - Date.now()) / 1000)));
       setStep('payment');
       window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (err) {
@@ -494,13 +494,12 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
       if (activeOrder.dbOrderId && isSupabaseConfigured && supabase) {
         const { error: verifErr } = await withNetworkGuard(
-          supabase.from('payment_verifications').insert({
-            order_id: activeOrder.dbOrderId,
-            utr_number: validated.data.utrNumber,
-            payer_upi_id: validated.data.payerUpiId,
-            proof_image_url: proofImageUrl,
-            customer_note: validated.data.customerNote,
-            verification_status: 'pending',
+          supabase.rpc('submit_upi_payment_proof', {
+            p_order_id: activeOrder.dbOrderId,
+            p_utr_number: validated.data.utrNumber,
+            p_payer_upi_id: validated.data.payerUpiId || null,
+            p_proof_image_url: proofImageUrl || null,
+            p_customer_note: validated.data.customerNote || null,
           }),
           15000
         );
@@ -544,7 +543,11 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
   const displayItems = activeOrder?.items || items;
   const displayCount = activeOrder?.itemCount ?? cartCount;
-  const displayTotal = activeOrder?.payableAmount ?? subtotal;
+  const estimatedShipping =
+    subtotal >= shippingSettings.free_shipping_threshold
+      ? 0
+      : shippingSettings.standard_shipping_charge;
+  const displayTotal = activeOrder?.payableAmount ?? subtotal + estimatedShipping;
 
   return (
     <main className="chk-page">
@@ -806,11 +809,15 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       <span>
                         Subtotal ({displayCount} {displayCount === 1 ? 'item' : 'items'})
                       </span>
-                      <span>{formatInr(displayTotal)}</span>
+                      <span>{formatInr(subtotal)}</span>
                     </div>
                     <div className="chk-total-row">
                       <span>Insured courier delivery</span>
-                      <span>Complimentary</span>
+                      <span>
+                        {estimatedShipping === 0
+                          ? 'Complimentary'
+                          : formatInr(estimatedShipping)}
+                      </span>
                     </div>
                     <div className="chk-total-grand">
                       <span>Total payable</span>
@@ -851,12 +858,29 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       <div className="chk-payable-amount">
                         {formatInr(activeOrder.payableAmount)}
                       </div>
+                      {activeOrder.paisaDiscount > 0 && (
+                        <small className="chk-paisa-badge">
+                          Includes {formatInr(activeOrder.paisaDiscount)} instant-verify discount ·
+                          Pay exact amount
+                        </small>
+                      )}
                     </div>
                     <div className={`chk-timer ${secondsLeft <= 120 ? 'is-low' : ''}`}>
                       <Clock size={16} strokeWidth={1.5} />
                       <span>
                         {secondsLeft > 0 ? `Expires in ${formatCountdown(secondsLeft)}` : 'Session expired'}
                       </span>
+                    </div>
+                  </div>
+
+                  <div className="chk-auto-listen-bar" role="status" aria-live="polite">
+                    <span className="chk-live-pulse" aria-hidden="true" />
+                    <div>
+                      <strong>Automatic instant verification active</strong>
+                      <small>
+                        Pay the exact amount above via any UPI app—your order confirms
+                        automatically within seconds.
+                      </small>
                     </div>
                   </div>
 
@@ -968,99 +992,114 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                     </div>
                   )}
 
-                  {/* UTR & Payment Screenshot Proof Submission */}
-                  <form id="luxe-upi-proof-form" className="chk-proof-form" onSubmit={handleSubmitProof}>
-                    <h2 className="chk-section-title">Submit UPI verification proof</h2>
-                    <div className="chk-form-grid">
-                      <label className="chk-field">
-                        <span>12-digit UTR / UPI reference number</span>
-                        <input
-                          type="text"
-                          required
-                          maxLength={24}
-                          placeholder="e.g. 432198765432"
-                          value={utrNumber}
-                          onChange={(e) => setUtrNumber(e.target.value)}
-                        />
-                      </label>
+                  <div className="chk-manual-toggle-wrap">
+                    <button
+                      type="button"
+                      className="chk-manual-toggle-btn"
+                      onClick={() => setShowManualProof((prev) => !prev)}
+                      aria-expanded={showManualProof}
+                    >
+                      {showManualProof
+                        ? 'Hide manual UTR proof form'
+                        : "Already paid and didn't auto-confirm? Submit 12-digit UTR manually"}
+                    </button>
+                  </div>
 
-                      <label className="chk-field">
-                        <span>Your UPI ID (optional)</span>
-                        <input
-                          type="text"
-                          maxLength={96}
-                          placeholder="yourname@okaxis"
-                          value={payerUpiId}
-                          onChange={(e) => setPayerUpiId(e.target.value)}
-                        />
-                      </label>
+                  {/* Optional Manual UTR & Screenshot Fallback */}
+                  {showManualProof && (
+                    <form id="luxe-upi-proof-form" className="chk-proof-form" onSubmit={handleSubmitProof}>
+                      <h2 className="chk-section-title">Submit UPI verification proof</h2>
+                      <div className="chk-form-grid">
+                        <label className="chk-field">
+                          <span>12-digit UTR / UPI reference number</span>
+                          <input
+                            type="text"
+                            required
+                            maxLength={24}
+                            placeholder="e.g. 432198765432"
+                            value={utrNumber}
+                            onChange={(e) => setUtrNumber(e.target.value)}
+                          />
+                        </label>
 
-                      <div className="chk-field chk-full">
-                        <span>Payment screenshot (optional, JPEG / PNG / WebP up to 5 MB)</span>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          className="chk-file-input"
-                          onChange={handleFileChange}
-                        />
-                        {proofPreviewUrl ? (
-                          <div className="chk-proof-preview">
-                            <img src={proofPreviewUrl} alt="Selected payment receipt" />
-                            <div className="chk-proof-meta">
-                              <strong>{proofFile?.name}</strong>
-                              <small>
-                                {((proofFile?.size || 0) / 1024).toFixed(0)} KB
-                              </small>
+                        <label className="chk-field">
+                          <span>Your UPI ID (optional)</span>
+                          <input
+                            type="text"
+                            maxLength={96}
+                            placeholder="yourname@okaxis"
+                            value={payerUpiId}
+                            onChange={(e) => setPayerUpiId(e.target.value)}
+                          />
+                        </label>
+
+                        <div className="chk-field chk-full">
+                          <span>Payment screenshot (optional, JPEG / PNG / WebP up to 5 MB)</span>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="chk-file-input"
+                            onChange={handleFileChange}
+                          />
+                          {proofPreviewUrl ? (
+                            <div className="chk-proof-preview">
+                              <img src={proofPreviewUrl} alt="Selected payment receipt" />
+                              <div className="chk-proof-meta">
+                                <strong>{proofFile?.name}</strong>
+                                <small>
+                                  {((proofFile?.size || 0) / 1024).toFixed(0)} KB
+                                </small>
+                              </div>
+                              <button
+                                type="button"
+                                className="chk-icon-close"
+                                aria-label="Remove screenshot"
+                                onClick={handleClearFile}
+                              >
+                                <X size={16} strokeWidth={1.5} />
+                              </button>
                             </div>
+                          ) : (
                             <button
                               type="button"
-                              className="chk-icon-close"
-                              aria-label="Remove screenshot"
-                              onClick={handleClearFile}
+                              className="chk-upload-trigger"
+                              onClick={() => fileInputRef.current?.click()}
                             >
-                              <X size={16} strokeWidth={1.5} />
+                              <Upload size={16} strokeWidth={1.5} />
+                              <span>Attach payment screenshot</span>
                             </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="chk-upload-trigger"
-                            onClick={() => fileInputRef.current?.click()}
-                          >
-                            <Upload size={16} strokeWidth={1.5} />
-                            <span>Attach payment screenshot</span>
-                          </button>
-                        )}
+                          )}
+                        </div>
+
+                        <label className="chk-field chk-full">
+                          <span>Note for treasury desk (optional)</span>
+                          <input
+                            type="text"
+                            maxLength={240}
+                            placeholder="Paid from HDFC GPay account"
+                            value={customerNote}
+                            onChange={(e) => setCustomerNote(e.target.value)}
+                          />
+                        </label>
                       </div>
 
-                      <label className="chk-field chk-full">
-                        <span>Note for treasury desk (optional)</span>
-                        <input
-                          type="text"
-                          maxLength={240}
-                          placeholder="Paid from HDFC GPay account"
-                          value={customerNote}
-                          onChange={(e) => setCustomerNote(e.target.value)}
-                        />
-                      </label>
-                    </div>
-
-                    <div className="chk-sticky-cta-bar">
-                      <div className="chk-sticky-total">
-                        <span>Invoice {activeOrder.orderNumber}</span>
-                        <strong>{formatInr(activeOrder.payableAmount)}</strong>
+                      <div className="chk-sticky-cta-bar">
+                        <div className="chk-sticky-total">
+                          <span>Invoice {activeOrder.orderNumber}</span>
+                          <strong>{formatInr(activeOrder.payableAmount)}</strong>
+                        </div>
+                        <button
+                          type="submit"
+                          form="luxe-upi-proof-form"
+                          disabled={isSubmittingProof}
+                          className="chk-primary-btn chk-full-btn"
+                        >
+                          {isSubmittingProof ? 'Submitting proof...' : 'Submit payment proof'}
+                        </button>
                       </div>
-                      <button
-                        type="submit"
-                        form="luxe-upi-proof-form"
-                        disabled={isSubmittingProof}
-                        className="chk-primary-btn chk-full-btn"
-                      >
-                        {isSubmittingProof ? 'Submitting proof...' : 'Submit payment proof'}
-                      </button>
-                    </div>
-                  </form>
+                    </form>
+                  )}
                 </section>
 
                 {/* Right Column: Locked Order Summary */}
@@ -1165,16 +1204,16 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                   <button
                     type="button"
                     className="chk-primary-btn"
-                    onClick={() => navigate('/collection')}
+                    onClick={() => navigate('/profile')}
                   >
-                    Continue exploring
+                    Track in My Orders
                   </button>
                   <button
                     type="button"
                     className="chk-secondary-btn"
-                    onClick={() => navigate('/profile')}
+                    onClick={() => navigate('/collection')}
                   >
-                    View profile
+                    Continue exploring
                   </button>
                 </div>
               </section>

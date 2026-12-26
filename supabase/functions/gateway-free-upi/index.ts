@@ -1,19 +1,87 @@
 // Hardened Supabase Edge Function: gateway-free-upi
 // - Trusted-origin CORS allowlist (never falls back to wildcard '*')
 // - 64 KB request size limit + prototype-pollution-safe JSON parsing
-// - Secret read strictly from x-gateway-free-secret header with SHA-256 constant-time check
-// - External fetches protected with 10s AbortController timeout & HTTPS Apps Script allowlist
-// - Per-order polling cooldown (10s) against Apps Script amplification DoS
+// - Supports MacroDroid / FamApp Android Notification Webhook (auto-confirms checkout with 0 admin clicks)
+// - Supports Google Apps Script Bank Credit Webhook + customer sync_order_status
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
 const DEFAULT_ALLOWED_ORIGINS = [
+  'https://luxestore.rz.pe',
   'https://youixtxcfluaskmylqmp.supabase.co',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
 ];
 const MAX_REQUEST_BYTES = 65536;
 const FETCH_TIMEOUT_MS = 10000;
+
+const DEBIT_KEYWORDS = [
+  'you sent',
+  'paid to',
+  'debited',
+  'failed',
+  'declined',
+  'requested',
+  'requesting',
+  'otp',
+];
+
+const CREDIT_KEYWORDS = [
+  'received',
+  'credited',
+  'sent you',
+  'paid you',
+  'added to',
+  'got ₹',
+  'got rs',
+  'deposited',
+];
+
+function parseFamAppNotification({ title = '', text = '', packageName = '' } = {}) {
+  const combined = `${title} ${text}`.replace(/\s+/g, ' ').trim();
+  if (!combined) return null;
+
+  const lower = combined.toLowerCase();
+  if (DEBIT_KEYWORDS.some((kw) => lower.includes(kw))) {
+    return null;
+  }
+  if (!CREDIT_KEYWORDS.some((kw) => lower.includes(kw))) {
+    return null;
+  }
+
+  const amountMatch = combined.match(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/i);
+  if (!amountMatch) return null;
+
+  const amount = Number.parseFloat(amountMatch[1].replace(/,/g, ''));
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+    return null;
+  }
+
+  const senderMatch = combined.match(
+    /from\s+([A-Za-z0-9 ._-]{2,40}?)(?:\s+(?:on|via|for|utr|ref)|[.!]|$)/i
+  );
+  const sender = senderMatch ? senderMatch[1].trim() : null;
+
+  const utrMatch = combined.match(/(?:utr|ref(?:\s*no\.?)?)[:\s#-]*([A-Za-z0-9]{8,24})/i);
+  const utr = utrMatch ? utrMatch[1].trim().toUpperCase() : null;
+
+  const orderMatch = combined.match(/\b((?:TS|LS)-[0-9]{8}-[A-Z0-9]{4,12}|FAM_[A-F0-9]{8})\b/i);
+  const orderNumber = orderMatch ? orderMatch[1].toUpperCase() : null;
+
+  const vpaMatch = combined.match(/\b([a-z0-9._-]{2,40}@[a-z0-9.-]{2,20})\b/i);
+  const payerVpa = vpaMatch ? vpaMatch[1].toLowerCase() : null;
+
+  return {
+    isCredit: true,
+    amount: Math.round(amount * 100) / 100,
+    sender,
+    utr,
+    orderNumber,
+    payerVpa,
+    packageName: String(packageName || '').trim().slice(0, 80) || null,
+    raw: combined.slice(0, 400),
+  };
+}
 
 function getAllowedOrigins(): Set<string> {
   const configured = (Deno.env.get('ALLOWED_ORIGIN') || '')
@@ -29,8 +97,8 @@ function buildCorsHeaders(req: Request): Record<string, string> {
   const base: Record<string, string> = {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers':
-      'authorization, x-client-info, apikey, content-type, x-gateway-free-secret',
-    'Vary': 'Origin',
+      'authorization, x-client-info, apikey, content-type, x-gateway-free-secret, x-api-key',
+    Vary: 'Origin',
     'X-Content-Type-Options': 'nosniff',
   };
   if (origin && allowed.has(origin)) {
@@ -39,7 +107,9 @@ function buildCorsHeaders(req: Request): Record<string, string> {
   return base;
 }
 
-async function readSafeJsonBody(req: Request): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string }> {
+async function readSafeJsonBody(
+  req: Request
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string }> {
   const contentLength = Number(req.headers.get('content-length') || 0);
   if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
     return { ok: false, status: 413, error: 'Request payload exceeds size limit.' };
@@ -61,7 +131,11 @@ async function readSafeJsonBody(req: Request): Promise<{ ok: true; data: Record<
   }
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = FETCH_TIMEOUT_MS
+): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -69,6 +143,11 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = FETC
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 async function timingSafeEqualHashed(a: string, b: string): Promise<boolean> {
@@ -103,6 +182,27 @@ function isAllowedAppsScriptUrl(rawUrl: string): boolean {
   }
 }
 
+async function verifyWebhookSecret(
+  req: Request,
+  adminClient: ReturnType<typeof createClient>
+): Promise<boolean> {
+  const provided =
+    req.headers.get('x-gateway-free-secret') || req.headers.get('x-api-key') || '';
+  if (!provided.trim()) return false;
+
+  const envSecret = Deno.env.get('GATEWAY_FREE_UPI_SECRET') || '';
+  if (envSecret && (await timingSafeEqualHashed(provided, envSecret))) {
+    return true;
+  }
+
+  const { data: dbSecret } = await adminClient.rpc('get_private_famapp_webhook_secret');
+  if (typeof dbSecret === 'string' && dbSecret && (await timingSafeEqualHashed(provided, dbSecret))) {
+    return true;
+  }
+
+  return false;
+}
+
 Deno.serve(async (req: Request) => {
   const corsHeaders = buildCorsHeaders(req);
 
@@ -125,7 +225,6 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
-    const gatewayFreeSecret = Deno.env.get('GATEWAY_FREE_UPI_SECRET') || '';
 
     if (!supabaseUrl || !supabaseServiceRoleKey || !supabaseAnonKey) {
       throw new Error('Server Supabase environment variables are not configured.');
@@ -140,14 +239,76 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = parsedBody.data;
-    const action = String(body.action || '');
+    // Allow direct MacroDroid payload `{ title, text, packageName }` without requiring explicit `action`
+    const action = String(
+      body.action ||
+        ('title' in body || 'text' in body ? 'webhook_fam_notification' : '')
+    );
     const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
 
-    // ACTION 1: DIRECT BANK CREDIT WEBHOOK FROM GOOGLE APPS SCRIPT
-    if (action === 'webhook_bank_credit') {
-      const providedSecret = req.headers.get('x-gateway-free-secret') || '';
+    // ACTION 1A: FAMAPP / MACRODROID ANDROID NOTIFICATION WEBHOOK
+    if (action === 'webhook_fam_notification') {
+      const authorized = await verifyWebhookSecret(req, adminClient);
+      if (!authorized) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Unauthorized FamApp webhook secret.' }),
+          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
-      if (!gatewayFreeSecret || !(await timingSafeEqualHashed(providedSecret, gatewayFreeSecret))) {
+      const title = String(body.title || '');
+      const text = String(body.text || '');
+      const packageName = String(body.packageName || 'com.fampay.in');
+
+      const parsed = parseFamAppNotification({ title, text, packageName });
+      if (!parsed) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            matched: false,
+            ignored: true,
+            reason: 'Notification ignored (not an incoming credit alert).',
+          }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const explicitMsgId = body.notification_id ? String(body.notification_id).trim().slice(0, 120) : '';
+      const timeBucket = Math.floor(Date.now() / 30000);
+      const dedupeDigest = (await sha256Hex(`${parsed.raw}|${timeBucket}`)).slice(0, 18);
+      const messageId = explicitMsgId || `fam_notif_${dedupeDigest}`;
+
+      const { data: rpcResult, error: rpcError } = await adminClient.rpc(
+        'reconcile_gateway_free_upi_credit',
+        {
+          p_paid_amount: parsed.amount,
+          p_utr_number: parsed.utr || null,
+          p_payer_name: parsed.sender || null,
+          p_payer_vpa: parsed.payerVpa || null,
+          p_gmail_message_id: messageId,
+          p_order_id: null,
+          p_order_number: parsed.orderNumber || null,
+          p_source: 'famapp_macrodroid',
+        }
+      );
+
+      if (rpcError) throw rpcError;
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          matched: rpcResult?.status === 'confirmed',
+          parsed,
+          result: rpcResult,
+        }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // ACTION 1B: DIRECT BANK CREDIT WEBHOOK FROM GOOGLE APPS SCRIPT
+    if (action === 'webhook_bank_credit') {
+      const authorized = await verifyWebhookSecret(req, adminClient);
+      if (!authorized) {
         return new Response(
           JSON.stringify({ ok: false, error: 'Unauthorized gateway-free webhook secret.' }),
           { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -160,10 +321,11 @@ Deno.serve(async (req: Request) => {
       const payerVpa = body.vpa ? String(body.vpa).trim().slice(0, 120) : null;
       const messageId = body.message_id ? String(body.message_id).trim().slice(0, 160) : null;
       const orderId = body.order_id ? String(body.order_id).trim() : null;
+      const orderNumber = body.order_number ? String(body.order_number).trim() : null;
 
-      if (!Number.isFinite(paidAmount) || paidAmount <= 0 || !utr) {
+      if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
         return new Response(
-          JSON.stringify({ ok: false, error: 'Valid amount and utr are required.' }),
+          JSON.stringify({ ok: false, error: 'Valid positive amount is required.' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
@@ -172,11 +334,13 @@ Deno.serve(async (req: Request) => {
         'reconcile_gateway_free_upi_credit',
         {
           p_paid_amount: paidAmount,
-          p_utr_number: utr,
+          p_utr_number: utr || null,
           p_payer_name: payerName,
           p_payer_vpa: payerVpa,
           p_gmail_message_id: messageId,
           p_order_id: orderId,
+          p_order_number: orderNumber,
+          p_source: 'gateway_free_upi',
         }
       );
 
@@ -188,7 +352,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // AUTHENTICATED CUSTOMER ACTIONS
+    // AUTHENTICATED USER / ADMIN ACTIONS
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return new Response(JSON.stringify({ error: 'Missing Authorization header.' }), {
@@ -213,6 +377,82 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // ADMIN ACTION: Simulate/test MacroDroid notification parser + matcher live
+    if (action === 'admin_test_fam_webhook') {
+      const { data: roleRow } = await adminClient
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', user.id)
+        .in('role', ['admin', 'super_admin'])
+        .maybeSingle();
+
+      if (!roleRow) {
+        return new Response(JSON.stringify({ ok: false, error: 'Admin privileges required.' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const title = String(body.title || '');
+      const text = String(body.text || '');
+      const dryRun = body.dryRun !== false;
+      const parsed = parseFamAppNotification({ title, text, packageName: 'com.fampay.in' });
+
+      if (!parsed) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            parsed: null,
+            matched: false,
+            message: 'Ignored: notification text does not look like an incoming UPI credit.',
+          }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (dryRun) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            dryRun: true,
+            parsed,
+            message: `Parsed ₹${parsed.amount.toFixed(2)}${
+              parsed.sender ? ` from ${parsed.sender}` : ''
+            }${parsed.utr ? ` (UTR ${parsed.utr})` : ''}.`,
+          }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const simId = `sim_${Date.now()}_${(await sha256Hex(parsed.raw)).slice(0, 8)}`;
+      const { data: rpcResult, error: rpcError } = await adminClient.rpc(
+        'reconcile_gateway_free_upi_credit',
+        {
+          p_paid_amount: parsed.amount,
+          p_utr_number: parsed.utr || null,
+          p_payer_name: parsed.sender || null,
+          p_payer_vpa: parsed.payerVpa || null,
+          p_gmail_message_id: simId,
+          p_order_id: null,
+          p_order_number: parsed.orderNumber || null,
+          p_source: 'famapp_macrodroid',
+        }
+      );
+      if (rpcError) throw rpcError;
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          dryRun: false,
+          parsed,
+          matched: rpcResult?.status === 'confirmed',
+          result: rpcResult,
+        }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // AUTHENTICATED CUSTOMER ACTIONS
     const orderId = String(body.order_id || '');
     if (!orderId) {
       return new Response(JSON.stringify({ error: 'order_id is required.' }), {
@@ -268,8 +508,8 @@ Deno.serve(async (req: Request) => {
           order_id: order.id,
           order_number: order.order_number,
           exact_amount: expectedAmount,
-          name: customer.full_name || 'TIMESSELLERS Client',
-          email: customer.email || `${order.order_number.toLowerCase()}@timessellers.com`,
+          name: customer.full_name || 'Luxe Store Client',
+          email: customer.email || `${order.order_number.toLowerCase()}@luxestore.rz.pe`,
           phone: customer.phone || '9999999999',
           website: '',
         }),
@@ -313,7 +553,7 @@ Deno.serve(async (req: Request) => {
       const isExpired =
         Boolean(order.payment_expires_at) && new Date(order.payment_expires_at).getTime() < Date.now();
 
-      // 10-second per-order cooldown before nudging external Apps Script
+      // 10-second per-order cooldown before nudging optional external Apps Script
       const rateKey = `upi_poll:${order.id}`;
       const { data: rlRow } = await adminClient
         .from('security_rate_limits')
@@ -360,6 +600,8 @@ Deno.serve(async (req: Request) => {
                 p_payer_vpa: gsJson.data.vpa || null,
                 p_gmail_message_id: `gs_row_${paymentRow.gateway_free_reg_id}`,
                 p_order_id: order.id,
+                p_order_number: order.order_number,
+                p_source: 'gateway_free_upi',
               }
             );
 
