@@ -1011,14 +1011,6 @@
   }
 }
 
-.chk-paisa-badge {
-  display: inline-block;
-  margin-top: 6px;
-  font-size: 12px;
-  color: #fde68a;
-  font-weight: 500;
-}
-
 .chk-auto-listen-bar {
   display: flex;
   align-items: center;

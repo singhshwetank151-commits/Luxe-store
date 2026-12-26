@@ -402,8 +402,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
 
       const dbOrderId = orderRes.order_id;
       const orderNumber = orderRes.order_number;
-      const payableAmount = Number(orderRes.unique_payable_amount ?? orderRes.final_amount);
-      const paisaDiscount = Number(orderRes.paisa_code_discount || 0);
+      const payableAmount = Number(orderRes.final_amount ?? orderRes.unique_payable_amount);
       const expiresAt = orderRes.expires_at
         ? new Date(orderRes.expires_at).getTime()
         : Date.now() + PAYMENT_WINDOW_SECONDS * 1000;
@@ -450,7 +449,6 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
         upiLink: famSession?.upiLink || '',
         payableAmount,
         baseAmount: Number(orderRes.base_amount || payableAmount),
-        paisaDiscount,
         expiresAt,
         items: validation.quote.items,
         itemCount: validation.quote.itemCount,
@@ -872,12 +870,6 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
                       <div className="chk-payable-amount">
                         {formatInr(activeOrder.payableAmount)}
                       </div>
-                      {activeOrder.paisaDiscount > 0 && (
-                        <small className="chk-paisa-badge">
-                          Includes {formatInr(activeOrder.paisaDiscount)} instant-verify discount ·
-                          Pay exact amount
-                        </small>
-                      )}
                     </div>
                     <div className={`chk-timer ${secondsLeft <= 120 ? 'is-low' : ''}`}>
                       <Clock size={16} strokeWidth={1.5} />
