@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { CatalogProvider } from './context/CatalogContext';
 import { CartProvider } from './context/CartContext';
@@ -34,11 +34,19 @@ const AdminPanel = lazy(() =>
 
 function AppRoutes() {
   const { route } = useRouter();
-  const { products } = useCatalog();
+  const { products, refreshCatalog } = useCatalog();
+  const prevViewRef = useRef(route.view);
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine === false : false
   );
   const [bootStage, setBootStage] = useState('visible'); // 'visible' | 'exiting' | 'done'
+
+  useEffect(() => {
+    if (prevViewRef.current === 'admin' && route.view !== 'admin') {
+      refreshCatalog({ silent: true });
+    }
+    prevViewRef.current = route.view;
+  }, [route.view, refreshCatalog]);
 
   useEffect(() => {
     const activeProduct =

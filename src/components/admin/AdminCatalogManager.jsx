@@ -49,6 +49,7 @@ import {
   uploadProductVideoToStorage,
 } from '../../lib/adminCatalogActions';
 import { supabase } from '../../lib/supabase';
+import { useCatalog } from '../../context/storeHooks';
 import { AdminCategoryManager } from './AdminCategoryManager';
 import {
   MAX_PRODUCT_IMAGES,
@@ -1552,6 +1553,7 @@ function BulkColorSplitPanel({
   onClose,
   setFeedback,
 }) {
+  const { refreshCatalog } = useCatalog();
   const [scope, setScope] = useState('latest_100');
   const [archiveOriginal, setArchiveOriginal] = useState(true);
   const [doneIds, setDoneIds] = useState(() => loadBulkColorSplitDoneIds());
@@ -1768,6 +1770,9 @@ function BulkColorSplitPanel({
       }
 
       scannedCount += 1;
+      if (splitProductsCount > 0 && splitProductsCount % 5 === 0) {
+        refreshCatalog({ silent: true });
+      }
       setProgress((prev) => ({
         ...prev,
         scanned: scannedCount,
