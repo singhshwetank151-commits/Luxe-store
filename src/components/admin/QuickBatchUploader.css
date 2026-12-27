@@ -37,6 +37,9 @@
 }
 
 .adm-min-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(255, 236, 220, 0.78);
@@ -262,6 +265,69 @@
 
 .adm-min-status-err {
   color: #fca5a5;
+}
+
+.adm-min-status-ready {
+  color: #fde68a;
+}
+
+.adm-min-drawer-photos {
+  margin-bottom: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.adm-min-drawer-photos-label {
+  font-size: 0.74rem;
+  color: rgba(255, 224, 178, 0.8);
+}
+
+.adm-min-drawer-photo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.adm-min-drawer-thumb {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 224, 178, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.adm-min-drawer-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.adm-min-drawer-thumb-actions {
+  position: absolute;
+  inset: auto 2px 2px 2px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.adm-min-drawer-thumb-actions button {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: rgba(15, 4, 6, 0.84);
+  color: #fff3dc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.adm-min-drawer-thumb-actions button:hover {
+  background: #5b0912;
 }
 
 .adm-min-link-btn {

@@ -7,6 +7,9 @@ import {
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
+  Split,
+  Star,
   Upload,
   Video,
   X,
@@ -18,18 +21,27 @@ import {
   MAX_PRODUCT_IMAGES,
 } from '../../lib/security';
 import {
+  buildAutoGroupedQueuePlan,
   computeSuggestedMrp,
   createBatchQueueEntry,
   isQueueEntryPublishable,
+  makeBatchItemId,
   partitionMediaFiles,
+  promoteQueueEntryPhoto,
+  removePhotoFromQueueEntry,
+  splitPhotoOutOfQueueEntry,
   summarizeBatchQueue,
 } from '../../lib/batchQueue';
 import {
   createCatalogProductRecord,
+  invokeLensGroupItems,
   uploadProductImagesToStorage,
   uploadProductVideoToStorage,
 } from '../../lib/adminCatalogActions';
 import './QuickBatchUploader.css';
+
+const AUTO_GROUP_CHUNK_SIZE = 14;
+const UPLOAD_WAVE_SIZE = 4;
 
 export function QuickBatchUploader({
   categories = [],
@@ -41,7 +53,7 @@ export function QuickBatchUploader({
   onClose,
   setFeedback,
 }) {
-  const [uploadMode, setUploadMode] = useState('split'); // 'split' | 'gallery'
+  const [uploadMode, setUploadMode] = useState('auto_group'); // 'auto_group' | 'split' | 'gallery'
   const [isDragging, setIsDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [imageUrls, setImageUrls] = useState([]);
@@ -87,6 +99,147 @@ export function QuickBatchUploader({
         type: 'error',
         text: `Use JPEG/PNG/WebP photos or MP4/WebM videos.`,
       });
+      return;
+    }
+
+    if (uploadMode === 'auto_group' && images.length > 0 && imageUrls.length === 0) {
+      setUploadingAny(true);
+      const uploadedUrls = [];
+      const uploadErrors = [];
+      try {
+        // 1. Upload photos in parallel waves of 4
+        for (let i = 0; i < images.length; i += UPLOAD_WAVE_SIZE) {
+          const wave = images.slice(i, i + UPLOAD_WAVE_SIZE);
+          const doneCount = Math.min(i + wave.length, images.length);
+          setUploadStatusText(`Uploading photos ${doneCount}/${images.length}...`);
+          const { uploadedUrls: waveUrls, errors } = await uploadProductImagesToStorage(
+            wave,
+            `stock-drop-${Date.now()}-${i}`,
+            wave.length
+          );
+          if (waveUrls.length > 0) uploadedUrls.push(...waveUrls);
+          if (errors.length > 0) uploadErrors.push(...errors);
+        }
+
+        if (uploadedUrls.length === 0) {
+          setFeedback({
+            type: 'error',
+            text: uploadErrors[0] || 'Could not upload any selected photos.',
+          });
+          return;
+        }
+
+        let optionalSingleVideo = '';
+        if (videos.length === 1) {
+          setUploadStatusText('Uploading attached video...');
+          const vRes = await uploadProductVideoToStorage(videos[0], `stock-video-${Date.now()}`);
+          if (vRes.videoUrl) optionalSingleVideo = vRes.videoUrl;
+          else if (vRes.error) uploadErrors.push(vRes.error);
+        }
+
+        // 2. Group photos by item via Google Vision / Gemini Vision in 14-photo chunks
+        const totalChunks = Math.ceil(uploadedUrls.length / AUTO_GROUP_CHUNK_SIZE);
+        const anchorPool = [];
+        let totalGroupedItems = 0;
+        let groupFailures = 0;
+
+        for (let c = 0; c < totalChunks; c += 1) {
+          const chunkUrls = uploadedUrls.slice(
+            c * AUTO_GROUP_CHUNK_SIZE,
+            (c + 1) * AUTO_GROUP_CHUNK_SIZE
+          );
+          setUploadStatusText(
+            `Google Vision separating items (batch ${c + 1}/${totalChunks}, ${totalGroupedItems} items found)...`
+          );
+
+          const groupRes = await invokeLensGroupItems(chunkUrls, categories, {
+            anchors: anchorPool.slice(-4),
+          });
+
+          if (!groupRes.ok) {
+            groupFailures += 1;
+            const fallbackId = makeBatchItemId();
+            const fallbackStart = nextCounterRef.current;
+            nextCounterRef.current += 1;
+            setQueue((prev) =>
+              buildAutoGroupedQueuePlan({
+                existingQueue: prev,
+                groups: [
+                  {
+                    queueId: fallbackId,
+                    matchedGroupId: '',
+                    label: `Batch ${c + 1} (${chunkUrls.length} photos)`,
+                    categoryId: defaultCategoryId,
+                    imageUrls: chunkUrls,
+                    videoUrl: totalChunks === 1 && optionalSingleVideo ? optionalSingleVideo : '',
+                  },
+                ],
+                categories,
+                forcedCategoryId: defaultCategoryId,
+                stockQuantity: defaultStock,
+                postToDiscord: defaultDiscord,
+                startIndex: fallbackStart,
+              }).nextQueue
+            );
+            totalGroupedItems += 1;
+            continue;
+          }
+
+          const preparedGroups = groupRes.groups.map((g) => {
+            const assignedQueueId = g.matchedGroupId ? '' : makeBatchItemId();
+            if (assignedQueueId && g.imageUrls[0]) {
+              anchorPool.push({
+                groupId: assignedQueueId,
+                label: g.label,
+                imageUrl: g.imageUrls[0],
+              });
+            }
+            return {
+              ...g,
+              queueId: assignedQueueId,
+              videoUrl:
+                totalChunks === 1 && groupRes.groups.length === 1 && optionalSingleVideo
+                  ? optionalSingleVideo
+                  : '',
+            };
+          });
+
+          const newGroupCount = preparedGroups.filter((g) => g.queueId).length;
+          const chunkStartIdx = nextCounterRef.current;
+          nextCounterRef.current += newGroupCount;
+
+          setQueue(
+            (prev) =>
+              buildAutoGroupedQueuePlan({
+                existingQueue: prev,
+                groups: preparedGroups,
+                categories,
+                forcedCategoryId: defaultCategoryId,
+                stockQuantity: defaultStock,
+                postToDiscord: defaultDiscord,
+                startIndex: chunkStartIdx,
+              }).nextQueue
+          );
+          totalGroupedItems += newGroupCount;
+        }
+
+        const warnNote =
+          uploadErrors.length > 0 || groupFailures > 0
+            ? ` (${uploadErrors.length} upload error(s), ${groupFailures} fallback batch(es))`
+            : '';
+        setFeedback({
+          type: 'success',
+          text: `Separated ${uploadedUrls.length} photo(s) into ${totalGroupedItems} item(s) via Google Vision — AI is now filling product details.${warnNote}`,
+        });
+      } catch (err) {
+        setFeedback({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Unable to auto-group stock photos.',
+        });
+      } finally {
+        setUploadingAny(false);
+        setUploadStatusText('');
+      }
       return;
     }
 
@@ -263,6 +416,27 @@ export function QuickBatchUploader({
     setFeedback({ type: 'error', text: 'URL must start with https:// or /.' });
   };
 
+  const handleAttachVideoToQueueItem = async (queueId, file) => {
+    if (!file) return;
+    setUploadingAny(true);
+    setUploadStatusText('Uploading video...');
+    try {
+      const { videoUrl: uploaded, error } = await uploadProductVideoToStorage(
+        file,
+        `batch-vid-${Date.now()}`
+      );
+      if (error) {
+        setFeedback({ type: 'error', text: error });
+      } else if (uploaded) {
+        updateQueueItem(queueId, { videoUrl: uploaded });
+        setFeedback({ type: 'success', text: 'Video attached to item.' });
+      }
+    } finally {
+      setUploadingAny(false);
+      setUploadStatusText('');
+    }
+  };
+
   const updateQueueItem = (queueId, patch) => {
     setQueue((prev) =>
       prev.map((item) => (item.queueId === queueId ? { ...item, ...patch } : item))
@@ -410,7 +584,16 @@ export function QuickBatchUploader({
         <div className="adm-min-head-actions">
           <button
             type="button"
+            className={`adm-min-mode-btn ${uploadMode === 'auto_group' ? 'is-active' : ''}`}
+            disabled={uploadingAny}
+            onClick={() => setUploadMode('auto_group')}
+          >
+            <Sparkles size={12} strokeWidth={1.6} /> Auto-group (2–10/item)
+          </button>
+          <button
+            type="button"
             className={`adm-min-mode-btn ${uploadMode === 'split' ? 'is-active' : ''}`}
+            disabled={uploadingAny}
             onClick={() => setUploadMode('split')}
           >
             1 photo = 1 item
@@ -418,6 +601,7 @@ export function QuickBatchUploader({
           <button
             type="button"
             className={`adm-min-mode-btn ${uploadMode === 'gallery' ? 'is-active' : ''}`}
+            disabled={uploadingAny}
             onClick={() => setUploadMode('gallery')}
           >
             Gallery
@@ -539,11 +723,17 @@ export function QuickBatchUploader({
             <strong>
               {uploadingAny
                 ? uploadStatusText || 'Uploading...'
+                : uploadMode === 'auto_group'
+                ? 'Drop ALL stock photos at once — Google Vision groups each item (2–10 photos) & fills details'
                 : uploadMode === 'split'
                 ? 'Drop or select photos — each queues automatically'
                 : 'Drop photos & video for one item'}
             </strong>
-            <small>Supports drag-and-drop and Ctrl+V paste</small>
+            <small>
+              {uploadMode === 'auto_group'
+                ? 'Upload 10, 50, or 100+ mixed photos together; AI separates items automatically, then just enter prices'
+                : 'Supports drag-and-drop and Ctrl+V paste'}
+            </small>
           </div>
         </div>
         <span className="adm-secondary-btn adm-btn-sm">
@@ -617,7 +807,9 @@ export function QuickBatchUploader({
                       maxLength={120}
                       placeholder={
                         item.aiStatus === 'analyzing' || item.aiStatus === 'queued'
-                          ? 'Identifying item...'
+                          ? item.groupHint
+                            ? `${item.groupHint} · AI filling details...`
+                            : 'Identifying item...'
                           : 'Product title'
                       }
                       value={item.name}
@@ -644,10 +836,17 @@ export function QuickBatchUploader({
                         ))}
                       </select>
 
+                      {item.imageUrls.length > 1 && (
+                        <span>· {item.imageUrls.length} photos</span>
+                      )}
+                      {item.videoUrl && <span>· Video</span>}
                       {item.aiStatus === 'analyzing' && (
                         <span>
                           · <Loader2 size={11} className="adm-spin" /> AI filling
                         </span>
+                      )}
+                      {item.aiStatus === 'ready' && !item.sellingPrice && (
+                        <span className="adm-min-status-ready">· Enter ₹ Price</span>
                       )}
                       {item.aiStatus === 'failed' && (
                         <>
@@ -746,6 +945,71 @@ export function QuickBatchUploader({
 
                 {isExpanded && (
                   <div className="adm-min-drawer">
+                    <div className="adm-min-drawer-photos">
+                      <span className="adm-min-drawer-photos-label">
+                        Grouped photos ({item.imageUrls.length}):
+                      </span>
+                      <div className="adm-min-drawer-photo-strip">
+                        {item.imageUrls.map((url, photoIdx) => (
+                          <div key={`${url}-${photoIdx}`} className="adm-min-drawer-thumb">
+                            <img src={url} alt={`Photo ${photoIdx + 1}`} />
+                            <div className="adm-min-drawer-thumb-actions">
+                              {photoIdx > 0 && !isPublished && (
+                                <button
+                                  type="button"
+                                  title="Make primary cover photo"
+                                  aria-label="Make primary photo"
+                                  onClick={() =>
+                                    setQueue((prev) =>
+                                      promoteQueueEntryPhoto(prev, item.queueId, url)
+                                    )
+                                  }
+                                >
+                                  <Star size={10} />
+                                </button>
+                              )}
+                              {item.imageUrls.length > 1 && !isPublished && (
+                                <button
+                                  type="button"
+                                  title="Split this photo into its own item"
+                                  aria-label="Split photo to separate item"
+                                  onClick={() => {
+                                    const splitIdx = nextCounterRef.current;
+                                    nextCounterRef.current += 1;
+                                    setQueue((prev) =>
+                                      splitPhotoOutOfQueueEntry(
+                                        prev,
+                                        item.queueId,
+                                        url,
+                                        categories,
+                                        splitIdx
+                                      )
+                                    );
+                                  }}
+                                >
+                                  <Split size={10} />
+                                </button>
+                              )}
+                              {item.imageUrls.length > 1 && !isPublished && (
+                                <button
+                                  type="button"
+                                  title="Remove photo from item"
+                                  aria-label="Remove photo"
+                                  onClick={() =>
+                                    setQueue((prev) =>
+                                      removePhotoFromQueueEntry(prev, item.queueId, url)
+                                    )
+                                  }
+                                >
+                                  <X size={10} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="adm-product-form-grid">
                       <label className="adm-field">
                         <span>MRP (₹, opt.)</span>
@@ -833,6 +1097,23 @@ export function QuickBatchUploader({
                           Discord ({catHook?.is_enabled ? selectedCat?.name || 'On' : 'No webhook'})
                         </span>
                       </label>
+                      {!isPublished && (
+                        <label className="adm-secondary-btn adm-btn-sm" style={{ cursor: 'pointer' }}>
+                          <Video size={12} />
+                          <span>{item.videoUrl ? 'Replace video' : 'Add video'}</span>
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime"
+                            className="adm-hidden-file"
+                            disabled={uploadingAny}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) handleAttachVideoToQueueItem(item.queueId, file);
+                            }}
+                          />
+                        </label>
+                      )}
                       {lensUrl && (
                         <a
                           href={lensUrl}

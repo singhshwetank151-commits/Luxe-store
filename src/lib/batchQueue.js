@@ -1,4 +1,9 @@
-import { ALLOWED_PROOF_MIME_TYPES, ALLOWED_VIDEO_MIME_TYPES, slugifyProductName } from './security.js';
+import {
+  ALLOWED_PROOF_MIME_TYPES,
+  ALLOWED_VIDEO_MIME_TYPES,
+  MAX_PRODUCT_IMAGES,
+  slugifyProductName,
+} from './security.js';
 
 const BATCH_QUEUE_STORAGE_KEY = 'luxe_admin_batch_queue_v1';
 
@@ -50,6 +55,7 @@ export function computeSuggestedMrp(sellingPrice, markupPercent = 30) {
 }
 
 export function createBatchQueueEntry({
+  queueId = '',
   imageUrls = [],
   videoUrl = '',
   categories = [],
@@ -61,7 +67,7 @@ export function createBatchQueueEntry({
 }) {
   const lockCat = String(forcedCategoryId || '').trim();
   return {
-    queueId: makeBatchItemId(),
+    queueId: queueId || makeBatchItemId(),
     itemNumber: index,
     aiStatus: 'queued', // 'queued' | 'analyzing' | 'ready' | 'failed'
     aiError: '',
@@ -70,6 +76,7 @@ export function createBatchQueueEntry({
     publishStatus: 'draft', // 'draft' | 'publishing' | 'published' | 'error'
     publishError: '',
     publishedProductId: null,
+    groupHint: '',
     name: '',
     brand: 'Luxe Store',
     sku: makeSuggestedProductSku(`item${index}`),
@@ -140,7 +147,7 @@ export function normalizeLoadedBatchQueue(rawEntries = []) {
         item.imageUrls.length > 0 &&
         item.publishStatus !== 'published'
     )
-    .slice(0, 60)
+    .slice(0, 250)
     .map((item) => ({
       ...item,
       aiStatus: item.aiStatus === 'analyzing' ? 'queued' : item.aiStatus || 'queued',
@@ -171,6 +178,141 @@ export function saveBatchQueue(entries = []) {
   } catch {
     // Ignore storage quota restrictions
   }
+}
+
+export function buildAutoGroupedQueuePlan({
+  existingQueue = [],
+  groups = [],
+  categories = [],
+  forcedCategoryId = '',
+  stockQuantity = '5',
+  lowStockThreshold = '2',
+  postToDiscord = true,
+  startIndex = 1,
+}) {
+  const nextQueue = Array.isArray(existingQueue) ? existingQueue.map((e) => ({ ...e })) : [];
+  const byQueueId = new Map(nextQueue.map((entry) => [entry.queueId, entry]));
+  const createdIds = [];
+  const mergedIds = [];
+  let currentIdx = Math.max(1, Number(startIndex) || 1);
+
+  for (const group of Array.isArray(groups) ? groups : []) {
+    const cleanUrls = (Array.isArray(group?.imageUrls) ? group.imageUrls : [])
+      .map((u) => String(u || '').trim())
+      .filter(Boolean);
+    if (cleanUrls.length === 0) continue;
+
+    let remaining = [...cleanUrls];
+    const targetId = String(group?.matchedGroupId || '').trim();
+    const targetEntry = targetId ? byQueueId.get(targetId) : null;
+
+    if (targetEntry && targetEntry.publishStatus !== 'published') {
+      const merged = [...(Array.isArray(targetEntry.imageUrls) ? targetEntry.imageUrls : [])];
+      const overflow = [];
+      for (const u of remaining) {
+        if (merged.includes(u)) continue;
+        if (merged.length < MAX_PRODUCT_IMAGES) {
+          merged.push(u);
+        } else {
+          overflow.push(u);
+        }
+      }
+      targetEntry.imageUrls = merged;
+      if (!mergedIds.includes(targetEntry.queueId)) {
+        mergedIds.push(targetEntry.queueId);
+      }
+      remaining = overflow;
+    }
+
+    while (remaining.length > 0) {
+      const slice = remaining.slice(0, MAX_PRODUCT_IMAGES);
+      remaining = remaining.slice(MAX_PRODUCT_IMAGES);
+      const itemIdx = currentIdx;
+      currentIdx += 1;
+      const entry = createBatchQueueEntry({
+        queueId: String(group?.queueId || '').trim(),
+        imageUrls: slice,
+        videoUrl: String(group?.videoUrl || '').trim(),
+        categories,
+        forcedCategoryId: forcedCategoryId || group?.categoryId || '',
+        stockQuantity,
+        lowStockThreshold,
+        postToDiscord,
+        index: itemIdx,
+      });
+      if (!forcedCategoryId && group?.categoryId) {
+        entry.categoryLocked = false;
+      }
+      entry.groupHint = String(group?.label || '').trim();
+      nextQueue.push(entry);
+      byQueueId.set(entry.queueId, entry);
+      createdIds.push(entry.queueId);
+    }
+  }
+
+  return {
+    nextQueue,
+    createdIds,
+    mergedIds,
+    nextIndex: currentIdx,
+  };
+}
+
+export function promoteQueueEntryPhoto(entries = [], queueId, photoUrl) {
+  return (Array.isArray(entries) ? entries : []).map((entry) => {
+    if (!entry || entry.queueId !== queueId || !Array.isArray(entry.imageUrls)) return entry;
+    if (!entry.imageUrls.includes(photoUrl)) return entry;
+    return {
+      ...entry,
+      imageUrls: [photoUrl, ...entry.imageUrls.filter((u) => u !== photoUrl)],
+    };
+  });
+}
+
+export function removePhotoFromQueueEntry(entries = [], queueId, photoUrl) {
+  return (Array.isArray(entries) ? entries : []).map((entry) => {
+    if (!entry || entry.queueId !== queueId || !Array.isArray(entry.imageUrls)) return entry;
+    if (entry.imageUrls.length <= 1 || !entry.imageUrls.includes(photoUrl)) return entry;
+    return {
+      ...entry,
+      imageUrls: entry.imageUrls.filter((u) => u !== photoUrl),
+    };
+  });
+}
+
+export function splitPhotoOutOfQueueEntry(
+  entries = [],
+  queueId,
+  photoUrl,
+  categories = [],
+  nextIndex = 1
+) {
+  const list = Array.isArray(entries) ? entries : [];
+  const sourceIdx = list.findIndex((entry) => entry?.queueId === queueId);
+  if (sourceIdx === -1) return list;
+  const source = list[sourceIdx];
+  if (!Array.isArray(source.imageUrls) || source.imageUrls.length < 2) return list;
+  if (!source.imageUrls.includes(photoUrl)) return list;
+
+  const updatedSource = {
+    ...source,
+    imageUrls: source.imageUrls.filter((u) => u !== photoUrl),
+  };
+  const newEntry = createBatchQueueEntry({
+    imageUrls: [photoUrl],
+    videoUrl: source.videoUrl || '',
+    categories,
+    forcedCategoryId: source.categoryLocked ? source.categoryId : '',
+    stockQuantity: source.stockQuantity,
+    lowStockThreshold: source.lowStockThreshold,
+    postToDiscord: source.postToDiscord,
+    index: nextIndex,
+  });
+
+  const next = [...list];
+  next[sourceIdx] = updatedSource;
+  next.splice(sourceIdx + 1, 0, newEntry);
+  return next;
 }
 
 export function isQueueEntryPublishable(entry) {

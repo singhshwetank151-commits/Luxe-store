@@ -1491,7 +1491,7 @@ export function AdminCatalogManager({
         !aiInFlightRef.current.has(item.queueId) &&
         item.imageUrls?.[0]
     );
-    const availableSlots = Math.max(0, 2 - aiInFlightRef.current.size);
+    const availableSlots = Math.max(0, 1 - aiInFlightRef.current.size);
     if (queuedItems.length === 0 || availableSlots === 0) return;
 
     const toProcess = queuedItems.slice(0, availableSlots);
@@ -1505,7 +1505,9 @@ export function AdminCatalogManager({
         )
       );
 
-      invokeLensAutofill(target.imageUrls[0], categories)
+      invokeLensAutofill(target.imageUrls[0], categories, {
+        extraImageUrls: target.imageUrls.slice(1, 3),
+      })
         .then((res) => {
           aiInFlightRef.current.delete(target.queueId);
           if (!batchMountedRef.current) return;

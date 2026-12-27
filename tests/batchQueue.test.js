@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyAutofillToQueueEntry,
+  buildAutoGroupedQueuePlan,
   computeSuggestedMrp,
   createBatchQueueEntry,
   isQueueEntryPublishable,
   normalizeLoadedBatchQueue,
   partitionMediaFiles,
+  promoteQueueEntryPhoto,
+  removePhotoFromQueueEntry,
+  splitPhotoOutOfQueueEntry,
   summarizeBatchQueue,
 } from '../src/lib/batchQueue.js';
 
@@ -150,4 +154,90 @@ test('Batch queue: partitionMediaFiles, forcedCategoryId lock, MRP markup, and d
   assert.equal(recovered.length, 1);
   assert.equal(recovered[0].aiStatus, 'queued');
   assert.equal(recovered[0].publishStatus, 'draft');
+});
+
+test('Batch queue: buildAutoGroupedQueuePlan clusters multi-photo items, merges across chunks, and enables photo split/promote', () => {
+  const chunk1 = buildAutoGroupedQueuePlan({
+    existingQueue: [],
+    groups: [
+      {
+        matchedGroupId: '',
+        label: 'Rolex Submariner Black',
+        categoryId: 'cat-watches',
+        imageUrls: [
+          'https://example.com/r1.jpg',
+          'https://example.com/r2.jpg',
+          'https://example.com/r3.jpg',
+        ],
+      },
+      {
+        matchedGroupId: '',
+        label: 'Dior Sauvage EDP',
+        categoryId: 'cat-perfumes',
+        imageUrls: ['https://example.com/d1.jpg', 'https://example.com/d2.jpg'],
+      },
+    ],
+    categories: CATEGORIES,
+    stockQuantity: '7',
+    postToDiscord: true,
+    startIndex: 1,
+  });
+
+  assert.equal(chunk1.nextQueue.length, 2);
+  assert.equal(chunk1.createdIds.length, 2);
+  assert.equal(chunk1.nextQueue[0].imageUrls.length, 3);
+  assert.equal(chunk1.nextQueue[0].name, '');
+  assert.equal(chunk1.nextQueue[0].groupHint, 'Rolex Submariner Black');
+  assert.equal(chunk1.nextQueue[0].categoryId, 'cat-watches');
+  assert.equal(chunk1.nextQueue[1].imageUrls.length, 2);
+  assert.equal(chunk1.nextIndex, 3);
+
+  // Chunk 2 returns a continuation photo matching Dior Sauvage's queueId
+  const diorQueueId = chunk1.nextQueue[1].queueId;
+  const chunk2 = buildAutoGroupedQueuePlan({
+    existingQueue: chunk1.nextQueue,
+    groups: [
+      {
+        matchedGroupId: diorQueueId,
+        label: 'Dior Sauvage EDP',
+        categoryId: 'cat-perfumes',
+        imageUrls: ['https://example.com/d3.jpg'],
+      },
+    ],
+    categories: CATEGORIES,
+    startIndex: chunk1.nextIndex,
+  });
+
+  assert.equal(chunk2.nextQueue.length, 2);
+  assert.deepEqual(chunk2.mergedIds, [diorQueueId]);
+  assert.deepEqual(chunk2.nextQueue[1].imageUrls, [
+    'https://example.com/d1.jpg',
+    'https://example.com/d2.jpg',
+    'https://example.com/d3.jpg',
+  ]);
+
+  // Promote photo #3 to primary & split a misplaced photo into its own item
+  const promoted = promoteQueueEntryPhoto(
+    chunk2.nextQueue,
+    diorQueueId,
+    'https://example.com/d3.jpg'
+  );
+  assert.equal(promoted[1].imageUrls[0], 'https://example.com/d3.jpg');
+
+  const split = splitPhotoOutOfQueueEntry(
+    promoted,
+    diorQueueId,
+    'https://example.com/d2.jpg',
+    CATEGORIES,
+    chunk2.nextIndex
+  );
+  assert.equal(split.length, 3);
+  assert.equal(split[1].imageUrls.length, 2);
+  assert.deepEqual(split[2].imageUrls, ['https://example.com/d2.jpg']);
+
+  const trimmed = removePhotoFromQueueEntry(split, diorQueueId, 'https://example.com/d1.jpg');
+  assert.deepEqual(trimmed[1].imageUrls, ['https://example.com/d3.jpg']);
+  // Never removes the last remaining photo
+  const keepLast = removePhotoFromQueueEntry(trimmed, diorQueueId, 'https://example.com/d3.jpg');
+  assert.deepEqual(keepLast[1].imageUrls, ['https://example.com/d3.jpg']);
 });

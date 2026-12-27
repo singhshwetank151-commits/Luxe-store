@@ -148,7 +148,24 @@ export async function uploadProductVideoToStorage(file, slugHint = 'item') {
   return { videoUrl: pub?.publicUrl || '', error: pub?.publicUrl ? '' : 'Missing public video URL.' };
 }
 
-export async function invokeLensAutofill(imageUrl, categories = []) {
+async function invokeEdgeWithRateRetry(body, timeoutMs = 35000, maxRetries = 2) {
+  let attempt = 0;
+  while (true) {
+    const res = await withNetworkGuard(
+      supabase.functions.invoke('lens-ai-lookup', { body }),
+      timeoutMs
+    );
+    const status = res?.error?.context?.status;
+    if (status === 429 && attempt < maxRetries) {
+      attempt += 1;
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+      continue;
+    }
+    return res;
+  }
+}
+
+export async function invokeLensAutofill(imageUrl, categories = [], { extraImageUrls = [] } = {}) {
   if (!supabase) {
     return { ok: false, error: 'Supabase client is not configured.' };
   }
@@ -160,13 +177,18 @@ export async function invokeLensAutofill(imageUrl, categories = []) {
     };
   }
 
+  const cleanExtras = (Array.isArray(extraImageUrls) ? extraImageUrls : [])
+    .map((u) => String(u || '').trim())
+    .filter((u) => u && u !== cleanUrl && /^https:\/\/[^\s<>]+$/i.test(u))
+    .slice(0, 2);
+
   try {
-    const { data, error: fnErr } = await withNetworkGuard(
-      supabase.functions.invoke('lens-ai-lookup', {
-        body: { imageUrl: cleanUrl },
-      }),
-      35000
-    );
+    const body =
+      cleanExtras.length > 0
+        ? { imageUrl: cleanUrl, extraImageUrls: cleanExtras }
+        : { imageUrl: cleanUrl };
+
+    const { data, error: fnErr } = await invokeEdgeWithRateRetry(body, 38000, 2);
 
     if (fnErr || !data?.ok) {
       let serverError = data?.error || '';
@@ -196,6 +218,92 @@ export async function invokeLensAutofill(imageUrl, categories = []) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to reach AI Lens lookup service.',
+    };
+  }
+}
+
+export async function invokeLensGroupItems(imageUrls = [], categories = [], { anchors = [] } = {}) {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+  const cleanUrls = (Array.isArray(imageUrls) ? imageUrls : [])
+    .map((u) => String(u || '').trim())
+    .filter((u) => /^https:\/\/[^\s<>]+$/i.test(u));
+
+  if (cleanUrls.length === 0) {
+    return {
+      ok: false,
+      error: 'Upload at least 1 valid public https:// photo for Google Vision grouping.',
+    };
+  }
+
+  const cleanAnchors = (Array.isArray(anchors) ? anchors : [])
+    .filter((a) => a?.groupId && /^https:\/\/[^\s<>]+$/i.test(String(a?.imageUrl || '').trim()))
+    .slice(0, 4)
+    .map((a) => ({
+      groupId: sanitizePlainText(a.groupId, 64),
+      label: sanitizePlainText(a.label || 'Existing item', 80),
+      imageUrl: String(a.imageUrl).trim(),
+    }));
+
+  try {
+    const { data, error: fnErr } = await invokeEdgeWithRateRetry(
+      {
+        action: 'group_items',
+        imageUrls: cleanUrls,
+        anchors: cleanAnchors,
+      },
+      48000,
+      2
+    );
+
+    if (fnErr || !data?.ok || !Array.isArray(data.groups)) {
+      let serverError = data?.error || '';
+      if (!serverError && fnErr?.context && typeof fnErr.context.json === 'function') {
+        try {
+          const errJson = await fnErr.context.json();
+          serverError = errJson?.error || '';
+        } catch {
+          // Ignore malformed error JSON
+        }
+      }
+      return {
+        ok: false,
+        error: serverError || fnErr?.message || 'Google Vision could not group these stock photos.',
+      };
+    }
+
+    const groups = data.groups
+      .map((g, idx) => {
+        const slug = sanitizePlainText(g?.category_slug || '', 64).toLowerCase();
+        const matchedCat = (categories || []).find(
+          (c) => String(c?.slug || '').toLowerCase() === slug
+        );
+        const urls = (Array.isArray(g?.image_urls) ? g.image_urls : [])
+          .map((u) => String(u || '').trim())
+          .filter((u) => /^https:\/\/[^\s<>]+$/i.test(u));
+        return {
+          matchedGroupId: sanitizePlainText(g?.matched_group_id || '', 64),
+          label: sanitizePlainText(g?.label || `Item ${idx + 1}`, 80) || `Item ${idx + 1}`,
+          categoryId: matchedCat?.id || '',
+          imageUrls: urls,
+        };
+      })
+      .filter((g) => g.imageUrls.length > 0);
+
+    if (groups.length === 0) {
+      return { ok: false, error: 'Google Vision returned no item groups.' };
+    }
+
+    return {
+      ok: true,
+      provider: sanitizePlainText(data.provider || 'Google Vision & Gemini', 60),
+      groups,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach Google Vision grouping service.',
     };
   }
 }
