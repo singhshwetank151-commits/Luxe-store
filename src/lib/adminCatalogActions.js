@@ -206,7 +206,11 @@ export async function invokeLensAutofill(imageUrl, categories = [], { colorHint 
   }
 }
 
-export async function invokeLensSplitColors(imageUrls = [], categories = []) {
+export async function invokeLensSplitColors(
+  imageUrls = [],
+  categories = [],
+  { sourceHint = '' } = {}
+) {
   if (!supabase) {
     return { ok: false, error: 'Supabase client is not configured.' };
   }
@@ -222,13 +226,24 @@ export async function invokeLensSplitColors(imageUrls = [], categories = []) {
     };
   }
 
-  try {
-    const { data, error: fnErr } = await withNetworkGuard(
-      supabase.functions.invoke('lens-ai-lookup', {
-        body: { action: 'split_colors', imageUrls: cleanUrls },
-      }),
+  const body = { action: 'split_colors', imageUrls: cleanUrls };
+  const cleanHint = sanitizePlainText(sourceHint || '', 180);
+  if (cleanHint) body.sourceHint = cleanHint;
+
+  const callOnce = async () =>
+    withNetworkGuard(
+      supabase.functions.invoke('lens-ai-lookup', { body }),
       45000
     );
+
+  try {
+    let { data, error: fnErr } = await callOnce();
+    if (fnErr?.context?.status === 429) {
+      await new Promise((r) => setTimeout(r, 2200));
+      const retry = await callOnce();
+      data = retry.data;
+      fnErr = retry.error;
+    }
 
     if (fnErr || !data?.ok || !Array.isArray(data.groups)) {
       let serverError = data?.error || '';
@@ -259,6 +274,7 @@ export async function invokeLensSplitColors(imageUrls = [], categories = []) {
         return {
           colorName: sanitizePlainText(g?.color_name || `Color ${idx + 1}`, 48) || `Color ${idx + 1}`,
           title: sanitizePlainText(g?.title || '', 110),
+          shortDescription: sanitizePlainText(g?.short_description || '', 220),
           imageIndices: Array.isArray(g?.image_indices) ? g.image_indices : [],
           imageUrls: urls,
         };

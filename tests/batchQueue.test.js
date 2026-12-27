@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyAutofillToQueueEntry,
   applySharedVideoToQueueEntries,
+  buildBulkColorSplitPayloads,
   computeSuggestedMrp,
   createBatchQueueEntry,
   createColorSplitQueueEntries,
@@ -211,4 +212,68 @@ test('Batch queue: createColorSplitQueueEntries separates colors and attaches si
   );
   assert.equal(updatedShared[0].videoUrl, 'https://example.com/new-shared.mp4');
   assert.equal(updatedShared[1].videoUrl, 'https://example.com/old.mp4');
+});
+
+test('Batch queue: buildBulkColorSplitPayloads skips 1-color items and shares video across multi-color splits', () => {
+  const product = {
+    id: 'prod-1',
+    name: 'Casio Edifice Watch',
+    brand: 'Casio',
+    category_id: 'cat-watches',
+    selling_price: 1599,
+    original_price: 2499,
+    short_description: 'Chronograph Stainless Steel',
+    full_description: 'Detailed watch overview.',
+    video_url: 'https://example.com/watch-video.mp4',
+    status: 'active',
+    specifications: ['Movement: Quartz', 'Colorway: Mixed'],
+  };
+
+  const singleColor = buildBulkColorSplitPayloads({
+    product,
+    splitResult: {
+      groups: [
+        {
+          colorName: 'Silver',
+          title: 'Casio Edifice — Silver',
+          imageUrls: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
+        },
+      ],
+    },
+    categories: CATEGORIES,
+  });
+  assert.equal(singleColor.shouldSplit, false);
+  assert.equal(singleColor.payloads.length, 0);
+
+  const multiColor = buildBulkColorSplitPayloads({
+    product,
+    splitResult: {
+      groups: [
+        {
+          colorName: 'Rose Gold',
+          title: 'Casio Edifice — Rose Gold',
+          shortDescription: 'Rose Gold bezel stainless steel edition',
+          imageUrls: ['https://example.com/rg1.jpg', 'https://example.com/rg2.jpg'],
+        },
+        {
+          colorName: 'Obsidian Black',
+          title: 'Casio Edifice — Obsidian Black',
+          shortDescription: 'Matte Black IP chronograph',
+          imageUrls: ['https://example.com/blk1.jpg'],
+        },
+      ],
+    },
+    categories: CATEGORIES,
+    stockQuantity: 6,
+  });
+
+  assert.equal(multiColor.shouldSplit, true);
+  assert.equal(multiColor.payloads.length, 2);
+  assert.equal(multiColor.payloads[0].videoUrl, 'https://example.com/watch-video.mp4');
+  assert.equal(multiColor.payloads[1].videoUrl, 'https://example.com/watch-video.mp4');
+  assert.equal(multiColor.payloads[0].sellingPrice, '1599');
+  assert.equal(multiColor.payloads[0].originalPrice, '2499');
+  assert.equal(multiColor.payloads[0].stockQuantity, '6');
+  assert.equal(multiColor.payloads[0].postToDiscord, false);
+  assert.match(multiColor.payloads[1].specsText, /^Colorway: Obsidian Black/m);
 });

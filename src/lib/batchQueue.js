@@ -145,6 +145,84 @@ export function applySharedVideoToQueueEntries(entries = [], videoUrl = '') {
   );
 }
 
+/**
+ * Converts a multi-color AI split result for an existing product into ready-to-insert
+ * product payloads, keeping the single video attached to every separated color.
+ * Returns { shouldSplit: false, payloads: [] } when all photos belong to 1 color.
+ */
+export function buildBulkColorSplitPayloads({
+  product,
+  splitResult,
+  categories = [],
+  stockQuantity = 5,
+  lowStockThreshold = 2,
+}) {
+  const groups = Array.isArray(splitResult?.groups)
+    ? splitResult.groups.filter((g) => Array.isArray(g?.imageUrls) && g.imageUrls.length > 0)
+    : [];
+
+  if (!product || groups.length < 2) {
+    return { shouldSplit: false, payloads: [] };
+  }
+
+  const sharedVideo = String(product.video_url || '').trim();
+  const baseBrand = String(product.brand || splitResult?.brand || 'Luxe Store').trim() || 'Luxe Store';
+  const categoryId = product.category_id || splitResult?.categoryId || categories[0]?.id || '';
+  const sellingPrice = product.selling_price != null ? String(product.selling_price) : '';
+  const originalPrice =
+    product.original_price != null && Number(product.original_price) > 0
+      ? String(product.original_price)
+      : '';
+  const baseFullDesc = String(product.full_description || product.short_description || '').trim();
+
+  const existingSpecs = Array.isArray(product.specifications)
+    ? product.specifications
+        .map((s) =>
+          typeof s === 'string'
+            ? s
+            : s?.label && s?.value
+              ? `${s.label}: ${s.value}`
+              : ''
+        )
+        .filter((line) => line && !/^color(?:way|\/finish)?\s*:/i.test(line))
+    : [];
+
+  const payloads = groups.map((group) => {
+    const colorName = String(group.colorName || '').trim() || 'Edition';
+    const rawTitle = String(group.title || '').trim();
+    const title = rawTitle || `${product.name || splitResult?.baseName || 'Luxury Item'} — ${colorName}`;
+    const shortDesc =
+      String(group.shortDescription || '').trim() ||
+      (product.short_description ? `${product.short_description} · ${colorName}` : colorName);
+    const fullDesc = baseFullDesc
+      ? /^color(?:way)?:/i.test(baseFullDesc)
+        ? baseFullDesc
+        : `Colorway: ${colorName}\n\n${baseFullDesc}`
+      : `${title} (${colorName} colorway).`;
+
+    return {
+      colorName,
+      name: title.slice(0, 120),
+      brand: baseBrand,
+      sku: makeSuggestedProductSku(title),
+      categoryId,
+      sellingPrice,
+      originalPrice,
+      stockQuantity: String(Math.max(0, Number(stockQuantity) || 0)),
+      lowStockThreshold: String(Math.max(0, Number(lowStockThreshold) || 0)),
+      shortDescription: shortDesc.slice(0, 260),
+      fullDescription: fullDesc.slice(0, 4000),
+      specsText: [`Colorway: ${colorName}`, ...existingSpecs].join('\n'),
+      imageUrls: [...group.imageUrls],
+      videoUrl: sharedVideo,
+      status: product.status || 'active',
+      postToDiscord: false,
+    };
+  });
+
+  return { shouldSplit: true, payloads };
+}
+
 export function applyAutofillToQueueEntry(entry, ai) {
   if (!entry) return entry;
   if (!ai || !ai.name) {

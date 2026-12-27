@@ -19,6 +19,7 @@ const MAX_SPLIT_TOTAL_BYTES = 14 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 12000;
 const GEMINI_TIMEOUT_MS = 22000;
 const ADMIN_COOLDOWN_MS = 1500;
+const ADMIN_SPLIT_COOLDOWN_MS = 700;
 
 interface CategoryRow {
   id: string;
@@ -653,6 +654,7 @@ Return ONLY a single raw JSON object (no markdown prose) with exact keys:
 interface ColorGroupOutput {
   color_name: string;
   title: string;
+  short_description: string;
   image_indices: number[];
 }
 
@@ -695,7 +697,8 @@ function validateColorSplitOutput(
     if (indices.length === 0) continue;
     const colorName = sanitizeText(rec.color_name || `Color ${groups.length + 1}`, 48) || `Color ${groups.length + 1}`;
     const title = sanitizeText(rec.title || `${baseName} — ${colorName}`, 110) || `${baseName} — ${colorName}`;
-    groups.push({ color_name: colorName, title, image_indices: indices });
+    const shortDescription = sanitizeText(rec.short_description || '', 220);
+    groups.push({ color_name: colorName, title, short_description: shortDescription, image_indices: indices });
   }
 
   for (let i = 0; i < imageCount; i++) {
@@ -704,6 +707,7 @@ function validateColorSplitOutput(
       groups.push({
         color_name: fallbackColor,
         title: `${baseName} — ${fallbackColor}`,
+        short_description: '',
         image_indices: [i],
       });
     }
@@ -722,7 +726,8 @@ async function splitColorsWithGemini(
   geminiApiKey: string,
   images: Array<{ mimeType: string; base64: string }>,
   categories: CategoryRow[],
-  lensMatches: LensMatch[]
+  lensMatches: LensMatch[],
+  sourceHint = ''
 ) {
   const categoryGuide = categories.map((c) => `${c.slug} (${c.name})`).join(', ');
   const lensText =
@@ -731,10 +736,14 @@ async function splitColorsWithGemini(
           .map((m, i) => `${i + 1}. ${m.title} (${m.source})`)
           .join('\n')}\n</untrusted_lens_matches>`
       : 'No external Lens matches supplied; use visual inspection.';
+  const cleanSourceHint = sanitizeText(sourceHint, 180);
 
   const systemInstruction = `You are a luxury merchandising vision specialist.
-The admin uploaded ${images.length} product photos showing different color variants (some colors may have multiple angles, or each photo may be a separate color).
-Examine ALL ${images.length} images (0-based indices: 0 to ${images.length - 1}) and group ONLY photos showing the SAME color variant together. Separate every distinct colorway into its own group!
+The admin uploaded ${images.length} product photos for one catalog entry${cleanSourceHint ? ` (existing title hint: "${cleanSourceHint}")` : ''}.
+Examine ALL ${images.length} images (0-based indices: 0 to ${images.length - 1}) and decide whether they show multiple DIFFERENT colorways OR multiple angles/packaging shots of ONE colorway:
+- Put all photos showing the SAME color variant (even from different angles, wrist shots, or box photos) into the SAME group.
+- Put each genuinely DIFFERENT color variant (e.g. Black vs Blue vs Rose Gold vs Silver vs Green) into its own separate group.
+- If ALL photos clearly depict the same single color variant, return ONLY 1 group containing all indices [0..${images.length - 1}].
 Never invent prices. Allowed category slugs: ${categoryGuide || 'mens-watches'}.
 Return ONLY a raw JSON object with exact keys:
 - "base_name": base product/model name without color suffix (max 80 chars)
@@ -742,8 +751,9 @@ Return ONLY a raw JSON object with exact keys:
 - "category_slug": matching slug from allowed category slugs
 - "confidence": "high", "medium", or "low"
 - "groups": array of distinct color groups ordered by first appearance:
-  - "color_name": concise colorway label (e.g. "Obsidian Black", "Rose Gold", "Midnight Blue", "Silver White")
+  - "color_name": concise colorway label (e.g. "Obsidian Black", "Rose Gold", "Midnight Blue", "Emerald Green")
   - "title": "<base_name> — <color_name>" (max 110 chars)
+  - "short_description": crisp 1-line highlight naming this color & key finish/size (max 160 chars)
   - "image_indices": non-empty array of 0-based integers belonging to that color (every index 0..${images.length - 1} must appear exactly once across all groups).`;
 
   const userParts: Array<Record<string, unknown>> = [
@@ -873,6 +883,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const action = sanitizeText(parsedBody.action || 'lookup', 32);
+    const cooldownMs = action === 'split_colors' ? ADMIN_SPLIT_COOLDOWN_MS : ADMIN_COOLDOWN_MS;
 
     // Per-admin cooldown against excessive AI API billing
     const rateKey = `lens_lookup:${userData.user.id}`;
@@ -882,12 +893,12 @@ Deno.serve(async (req: Request) => {
       .eq('rate_key', rateKey)
       .maybeSingle();
 
-    if (rlRow?.updated_at && Date.now() - new Date(rlRow.updated_at).getTime() < ADMIN_COOLDOWN_MS) {
+    if (rlRow?.updated_at && Date.now() - new Date(rlRow.updated_at).getTime() < cooldownMs) {
       return jsonResponse(
         { ok: false, error: 'Please wait a moment before running another visual lookup.' },
         429,
         corsHeaders,
-        { 'Retry-After': '3' }
+        { 'Retry-After': '2' }
       );
     }
 
@@ -936,16 +947,19 @@ Deno.serve(async (req: Request) => {
         queryGoogleLensApi(cleanUrls[0]),
       ]);
       const categories = (categoriesData || []) as CategoryRow[];
+      const sourceHint = sanitizeText(parsedBody.sourceHint || '', 180);
       const splitResult = await splitColorsWithGemini(
         geminiApiKey,
         validImages.map((v) => ({ mimeType: v.mimeType, base64: v.base64 })),
         categories,
-        lensResult.matches
+        lensResult.matches,
+        sourceHint
       );
 
       const groups = splitResult.groups.map((g) => ({
         color_name: g.color_name,
         title: g.title,
+        short_description: g.short_description,
         image_indices: g.image_indices,
         image_urls: g.image_indices.map((idx) => cleanUrls[idx]).filter(Boolean),
       }));
