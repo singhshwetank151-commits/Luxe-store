@@ -2,11 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyAutofillToQueueEntry,
-  applySharedVideoToQueueEntries,
-  buildBulkColorSplitPayloads,
   computeSuggestedMrp,
   createBatchQueueEntry,
-  createColorSplitQueueEntries,
   isQueueEntryPublishable,
   normalizeLoadedBatchQueue,
   partitionMediaFiles,
@@ -153,127 +150,4 @@ test('Batch queue: partitionMediaFiles, forcedCategoryId lock, MRP markup, and d
   assert.equal(recovered.length, 1);
   assert.equal(recovered[0].aiStatus, 'queued');
   assert.equal(recovered[0].publishStatus, 'draft');
-});
-
-test('Batch queue: createColorSplitQueueEntries separates colors and attaches single video to every color', () => {
-  const splitEntries = createColorSplitQueueEntries({
-    splitResult: {
-      brand: 'Omega',
-      categoryId: 'cat-watches',
-      groups: [
-        {
-          colorName: 'Midnight Black',
-          title: 'Omega Seamaster — Midnight Black',
-          imageUrls: ['https://example.com/black-1.jpg', 'https://example.com/black-2.jpg'],
-        },
-        {
-          colorName: 'Rose Gold',
-          title: 'Omega Seamaster — Rose Gold',
-          imageUrls: ['https://example.com/rose-1.jpg'],
-        },
-      ],
-    },
-    videoUrl: 'https://example.com/shared-clip.mp4',
-    categories: CATEGORIES,
-    sellingPrice: '4999',
-    stockQuantity: '7',
-    postToDiscord: true,
-    startIndex: 10,
-  });
-
-  assert.equal(splitEntries.length, 2);
-  assert.equal(splitEntries[0].itemNumber, 10);
-  assert.equal(splitEntries[1].itemNumber, 11);
-  assert.deepEqual(splitEntries[0].imageUrls, [
-    'https://example.com/black-1.jpg',
-    'https://example.com/black-2.jpg',
-  ]);
-  assert.deepEqual(splitEntries[1].imageUrls, ['https://example.com/rose-1.jpg']);
-  assert.equal(splitEntries[0].videoUrl, 'https://example.com/shared-clip.mp4');
-  assert.equal(splitEntries[1].videoUrl, 'https://example.com/shared-clip.mp4');
-  assert.equal(splitEntries[0].sellingPrice, '4999');
-  assert.equal(splitEntries[1].colorHint, 'Rose Gold');
-
-  const enriched = applyAutofillToQueueEntry(splitEntries[1], {
-    name: 'Omega Seamaster Diver 300M',
-    brand: 'Omega',
-    categoryId: 'cat-watches',
-    specsText: 'Movement: Automatic',
-  });
-  assert.equal(enriched.name, 'Omega Seamaster Diver 300M — Rose Gold');
-  assert.match(enriched.specsText, /Colorway: Rose Gold/);
-
-  const updatedShared = applySharedVideoToQueueEntries(
-    [
-      { ...splitEntries[0], videoUrl: '', publishStatus: 'draft' },
-      { ...splitEntries[1], videoUrl: 'https://example.com/old.mp4', publishStatus: 'published' },
-    ],
-    'https://example.com/new-shared.mp4'
-  );
-  assert.equal(updatedShared[0].videoUrl, 'https://example.com/new-shared.mp4');
-  assert.equal(updatedShared[1].videoUrl, 'https://example.com/old.mp4');
-});
-
-test('Batch queue: buildBulkColorSplitPayloads skips 1-color items and shares video across multi-color splits', () => {
-  const product = {
-    id: 'prod-1',
-    name: 'Casio Edifice Watch',
-    brand: 'Casio',
-    category_id: 'cat-watches',
-    selling_price: 1599,
-    original_price: 2499,
-    short_description: 'Chronograph Stainless Steel',
-    full_description: 'Detailed watch overview.',
-    video_url: 'https://example.com/watch-video.mp4',
-    status: 'active',
-    specifications: ['Movement: Quartz', 'Colorway: Mixed'],
-  };
-
-  const singleColor = buildBulkColorSplitPayloads({
-    product,
-    splitResult: {
-      groups: [
-        {
-          colorName: 'Silver',
-          title: 'Casio Edifice — Silver',
-          imageUrls: ['https://example.com/1.jpg', 'https://example.com/2.jpg'],
-        },
-      ],
-    },
-    categories: CATEGORIES,
-  });
-  assert.equal(singleColor.shouldSplit, false);
-  assert.equal(singleColor.payloads.length, 0);
-
-  const multiColor = buildBulkColorSplitPayloads({
-    product,
-    splitResult: {
-      groups: [
-        {
-          colorName: 'Rose Gold',
-          title: 'Casio Edifice — Rose Gold',
-          shortDescription: 'Rose Gold bezel stainless steel edition',
-          imageUrls: ['https://example.com/rg1.jpg', 'https://example.com/rg2.jpg'],
-        },
-        {
-          colorName: 'Obsidian Black',
-          title: 'Casio Edifice — Obsidian Black',
-          shortDescription: 'Matte Black IP chronograph',
-          imageUrls: ['https://example.com/blk1.jpg'],
-        },
-      ],
-    },
-    categories: CATEGORIES,
-    stockQuantity: 6,
-  });
-
-  assert.equal(multiColor.shouldSplit, true);
-  assert.equal(multiColor.payloads.length, 2);
-  assert.equal(multiColor.payloads[0].videoUrl, 'https://example.com/watch-video.mp4');
-  assert.equal(multiColor.payloads[1].videoUrl, 'https://example.com/watch-video.mp4');
-  assert.equal(multiColor.payloads[0].sellingPrice, '1599');
-  assert.equal(multiColor.payloads[0].originalPrice, '2499');
-  assert.equal(multiColor.payloads[0].stockQuantity, '6');
-  assert.equal(multiColor.payloads[0].postToDiscord, false);
-  assert.match(multiColor.payloads[1].specsText, /^Colorway: Obsidian Black/m);
 });

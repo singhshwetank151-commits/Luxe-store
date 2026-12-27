@@ -32,8 +32,6 @@ import {
 } from '../../lib/inventorySummary';
 import {
   applyAutofillToQueueEntry,
-  buildBulkColorSplitPayloads,
-  createColorSplitQueueEntries,
   loadSavedBatchQueue,
   makeSuggestedProductSku as makeSuggestedSku,
   saveBatchQueue,
@@ -43,13 +41,11 @@ import {
   createCatalogProductRecord,
   dispatchDiscordProductWebhook,
   invokeLensAutofill,
-  invokeLensSplitColors,
   syncProductImagesTable,
   uploadProductImagesToStorage,
   uploadProductVideoToStorage,
 } from '../../lib/adminCatalogActions';
 import { supabase } from '../../lib/supabase';
-import { useCatalog } from '../../context/storeHooks';
 import { AdminCategoryManager } from './AdminCategoryManager';
 import {
   MAX_PRODUCT_IMAGES,
@@ -112,7 +108,6 @@ function ProductEditorForm({
   categories,
   discordWebhooks = [],
   onSwitchToBatch,
-  onSplitColors,
   onCancel,
   onSaved,
   setFeedback,
@@ -123,7 +118,6 @@ function ProductEditorForm({
   const [uploadingCount, setUploadingCount] = useState(0);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [identifyingImage, setIdentifyingImage] = useState(false);
-  const [splittingColors, setSplittingColors] = useState(false);
   const [autoLensOnUpload, setAutoLensOnUpload] = useState(!isEditing);
   const [lensInfo, setLensInfo] = useState(null);
   const [lensStatus, setLensStatus] = useState(null);
@@ -271,30 +265,6 @@ function ProductEditorForm({
       return;
     }
     runLensLookup(coverImageUrl, { mode: 'manual' });
-  };
-
-  const handleSplitColorsClick = async () => {
-    if (!onSplitColors || imageUrls.length < 2 || splittingColors) return;
-    setSplittingColors(true);
-    setBothStatus({
-      type: 'loading',
-      text: `Scanning ${imageUrls.length} uploaded photos with Google Lens AI Vision to separate each color...`,
-    });
-    try {
-      await onSplitColors({
-        imageUrls,
-        videoUrl: form.videoUrl || latestVideoUrlRef.current || '',
-        categoryId: form.categoryId,
-        sellingPrice: form.sellingPrice,
-        originalPrice: form.originalPrice,
-        stockQuantity: form.stockQuantity,
-        lowStockThreshold: form.lowStockThreshold,
-        postToDiscord: Boolean(form.postToDiscord),
-        sourceName: form.name,
-      });
-    } finally {
-      if (mountedRef.current) setSplittingColors(false);
-    }
   };
 
   const handleAddImageUrl = () => {
@@ -812,7 +782,7 @@ function ProductEditorForm({
               <button
                 type="button"
                 className="adm-secondary-btn adm-lens-btn"
-                disabled={!effectiveLensUrl || identifyingImage || uploadingImage || splittingColors}
+                disabled={!effectiveLensUrl || identifyingImage || uploadingImage}
                 onClick={handleManualLensClick}
               >
                 <ScanSearch size={15} strokeWidth={1.5} />
@@ -822,22 +792,6 @@ function ProductEditorForm({
                     : 'Auto-fill from image (AI & Lens)'}
                 </span>
               </button>
-
-              {imageUrls.length >= 2 && onSplitColors && (
-                <button
-                  type="button"
-                  className="adm-secondary-btn adm-lens-btn"
-                  disabled={splittingColors || identifyingImage || uploadingAny}
-                  onClick={handleSplitColorsClick}
-                >
-                  <Layers size={15} strokeWidth={1.5} />
-                  <span>
-                    {splittingColors
-                      ? 'Separating colors (AI)...'
-                      : `Separate colors via AI & Lens (${imageUrls.length} photos)`}
-                  </span>
-                </button>
-              )}
 
               {manualLensUrl && (
                 <a
@@ -1052,7 +1006,6 @@ function ProductCatalogCard({
   transactions = [],
   discordWebhook,
   onEdit,
-  onSplitColors,
   onUpdated,
   setFeedback,
 }) {
@@ -1209,30 +1162,6 @@ function ProductCatalogCard({
     }
   };
 
-  const handleSplitExistingColors = async () => {
-    if (!onSplitColors || photos.length < 2 || busyAction) return;
-    setBusyAction('split-colors');
-    setFeedback({
-      type: 'loading',
-      text: `Scanning ${photos.length} photos of ${product.name} via Google Lens AI Vision to separate colors...`,
-    });
-    try {
-      await onSplitColors({
-        imageUrls: photos,
-        videoUrl: product.video_url || '',
-        categoryId: product.category_id || '',
-        sellingPrice: product.selling_price ?? '',
-        originalPrice: product.original_price ?? '',
-        stockQuantity: String(inv.availableQuantity ?? 5),
-        lowStockThreshold: String(inv.lowStockThreshold ?? 2),
-        postToDiscord: false,
-        sourceName: product.name,
-      });
-    } finally {
-      setBusyAction('');
-    }
-  };
-
   return (
     <article className="adm-list-card">
       <div className="adm-list-card-top">
@@ -1308,17 +1237,6 @@ function ProductCatalogCard({
             <Edit3 size={15} strokeWidth={1.5} />
             <span>Edit</span>
           </button>
-          {photos.length >= 2 && onSplitColors && (
-            <button
-              type="button"
-              className="adm-secondary-btn"
-              disabled={Boolean(busyAction)}
-              onClick={handleSplitExistingColors}
-            >
-              <ScanSearch size={14} strokeWidth={1.5} />
-              <span>{busyAction === 'split-colors' ? 'Splitting...' : 'Split colors (AI)'}</span>
-            </button>
-          )}
           <a
             href={`/product/${encodeURIComponent(product.slug || product.id)}`}
             target="_blank"
@@ -1526,499 +1444,6 @@ function ProductCatalogCard({
   );
 }
 
-const BULK_COLOR_SPLIT_DONE_KEY = 'luxe_bulk_color_split_done_v1';
-
-function loadBulkColorSplitDoneIds() {
-  try {
-    const raw = window.localStorage.getItem(BULK_COLOR_SPLIT_DONE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveBulkColorSplitDoneIds(ids) {
-  try {
-    window.localStorage.setItem(BULK_COLOR_SPLIT_DONE_KEY, JSON.stringify(ids));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-function BulkColorSplitPanel({
-  products = [],
-  categories = [],
-  onCatalogUpdated,
-  onClose,
-  setFeedback,
-}) {
-  const { refreshCatalog } = useCatalog();
-  const [scope, setScope] = useState('latest_100');
-  const [archiveOriginal, setArchiveOriginal] = useState(true);
-  const [doneIds, setDoneIds] = useState(() => loadBulkColorSplitDoneIds());
-  const [running, setRunning] = useState(false);
-  const stopRequestedRef = useRef(false);
-  const mountedRef = useRef(true);
-  const [logs, setLogs] = useState([]);
-  const [progress, setProgress] = useState({
-    scanned: 0,
-    total: 0,
-    splitProducts: 0,
-    createdVariants: 0,
-    skippedSingleColor: 0,
-    errors: 0,
-    currentName: '',
-  });
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      stopRequestedRef.current = true;
-    };
-  }, []);
-
-  const multiPhotoProducts = useMemo(() => {
-    const list = (Array.isArray(products) ? products : []).filter(
-      (p) => p?.status === 'active' && extractOrderedProductImages(p).length >= 2
-    );
-    return [...list].sort((a, b) => {
-      const aTime = new Date(a?.created_at || 0).getTime() || 0;
-      const bTime = new Date(b?.created_at || 0).getTime() || 0;
-      return bTime - aTime;
-    });
-  }, [products]);
-
-  const scopedProducts = useMemo(() => {
-    if (scope === 'latest_100') return multiPhotoProducts.slice(0, 100);
-    if (scope === 'with_video') {
-      return multiPhotoProducts.filter((p) => Boolean(String(p?.video_url || '').trim()));
-    }
-    return multiPhotoProducts;
-  }, [multiPhotoProducts, scope]);
-
-  const doneSet = useMemo(() => new Set(doneIds), [doneIds]);
-  const pendingProducts = useMemo(
-    () => scopedProducts.filter((p) => !doneSet.has(p.id)),
-    [scopedProducts, doneSet]
-  );
-
-  const appendLog = (status, text) => {
-    setLogs((prev) => [
-      { id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, status, text },
-      ...prev.slice(0, 49),
-    ]);
-  };
-
-  const markProductDone = (productId) => {
-    setDoneIds((prev) => {
-      if (prev.includes(productId)) return prev;
-      const next = [...prev, productId];
-      saveBulkColorSplitDoneIds(next);
-      return next;
-    });
-  };
-
-  const handleResetHistory = () => {
-    if (running) return;
-    setDoneIds([]);
-    saveBulkColorSplitDoneIds([]);
-    setLogs([]);
-    setFeedback?.({
-      type: 'success',
-      text: 'Cleared bulk AI color split history cache. All multi-photo items are queued again.',
-    });
-  };
-
-  const handleStart = async () => {
-    if (running || pendingProducts.length === 0) return;
-
-    stopRequestedRef.current = false;
-    setRunning(true);
-    setLogs([]);
-    const snapshot = [...pendingProducts];
-    setProgress({
-      scanned: 0,
-      total: snapshot.length,
-      splitProducts: 0,
-      createdVariants: 0,
-      skippedSingleColor: 0,
-      errors: 0,
-      currentName: '',
-    });
-
-    let splitProductsCount = 0;
-    let createdVariantsCount = 0;
-    let skippedCount = 0;
-    let errorCount = 0;
-    let scannedCount = 0;
-
-    for (const prod of snapshot) {
-      if (stopRequestedRef.current || !mountedRef.current) break;
-
-      const prodName = prod?.name || prod?.sku || 'Untitled item';
-      setProgress((prev) => ({ ...prev, currentName: prodName }));
-
-      const photos = extractOrderedProductImages(prod);
-      if (photos.length < 2) {
-        skippedCount += 1;
-        scannedCount += 1;
-        markProductDone(prod.id);
-        setProgress((prev) => ({
-          ...prev,
-          scanned: scannedCount,
-          skippedSingleColor: skippedCount,
-        }));
-        continue;
-      }
-
-      const splitRes = await invokeLensSplitColors(photos, categories, {
-        sourceHint: prodName,
-      });
-
-      if (!mountedRef.current) break;
-
-      if (!splitRes.ok) {
-        errorCount += 1;
-        scannedCount += 1;
-        appendLog('error', `Failed "${prodName}": ${splitRes.error || 'AI error'}`);
-        setProgress((prev) => ({
-          ...prev,
-          scanned: scannedCount,
-          errors: errorCount,
-        }));
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        continue;
-      }
-
-      const inv = getNormalizedInventory(prod);
-      const splitCheck = buildBulkColorSplitPayloads({
-        product: prod,
-        splitResult: splitRes,
-        categories,
-        stockQuantity: inv.availableQuantity,
-        lowStockThreshold: inv.lowStockThreshold,
-      });
-
-      if (!splitCheck.shouldSplit || splitCheck.payloads.length < 2) {
-        skippedCount += 1;
-        scannedCount += 1;
-        markProductDone(prod.id);
-        appendLog('skip', `Single colorway kept as-is: "${prodName}" (${photos.length} photos)`);
-        setProgress((prev) => ({
-          ...prev,
-          scanned: scannedCount,
-          skippedSingleColor: skippedCount,
-        }));
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        continue;
-      }
-
-      let createdForProduct = 0;
-      let variantFailure = '';
-      for (const payload of splitCheck.payloads) {
-        if (stopRequestedRef.current || !mountedRef.current) break;
-        const createRes = await createCatalogProductRecord(payload);
-        if (createRes.ok) {
-          createdForProduct += 1;
-          createdVariantsCount += 1;
-        } else {
-          variantFailure = createRes.error || 'Could not create color variant';
-        }
-      }
-
-      if (createdForProduct >= splitCheck.payloads.length) {
-        if (archiveOriginal) {
-          try {
-            const { error: archiveError } = await withNetworkGuard(
-              supabase.from('products').update({ status: 'inactive' }).eq('id', prod.id),
-              15000,
-              'Could not hide original combined item'
-            );
-            if (archiveError) {
-              appendLog(
-                'error',
-                `Created ${createdForProduct} colors for "${prodName}", but could not archive original: ${archiveError.message}`
-              );
-            }
-          } catch (archiveErr) {
-            appendLog(
-              'error',
-              `Created ${createdForProduct} colors for "${prodName}", archive error: ${archiveErr?.message || 'unknown'}`
-            );
-          }
-        }
-        splitProductsCount += 1;
-        markProductDone(prod.id);
-        appendLog(
-          'split',
-          `Split "${prodName}" into ${createdForProduct} color items${
-            prod?.video_url ? ' (shared video attached to every color)' : ''
-          }`
-        );
-      } else if (createdForProduct > 0) {
-        splitProductsCount += 1;
-        errorCount += 1;
-        appendLog(
-          'error',
-          `Partial split for "${prodName}": created ${createdForProduct}/${splitCheck.payloads.length} (${variantFailure}). Original kept active.`
-        );
-      } else {
-        errorCount += 1;
-        appendLog('error', `Could not create variants for "${prodName}": ${variantFailure}`);
-      }
-
-      scannedCount += 1;
-      if (splitProductsCount > 0 && splitProductsCount % 5 === 0) {
-        refreshCatalog({ silent: true });
-      }
-      setProgress((prev) => ({
-        ...prev,
-        scanned: scannedCount,
-        splitProducts: splitProductsCount,
-        createdVariants: createdVariantsCount,
-        errors: errorCount,
-      }));
-
-      await new Promise((resolve) => setTimeout(resolve, 350));
-    }
-
-    if (!mountedRef.current) return;
-    setRunning(false);
-    setProgress((prev) => ({ ...prev, currentName: '' }));
-
-    if (createdVariantsCount > 0) {
-      await onCatalogUpdated?.();
-    }
-
-    setFeedback?.({
-      type: errorCount > 0 && createdVariantsCount === 0 ? 'error' : 'success',
-      text: `${
-        stopRequestedRef.current ? 'Paused' : 'Finished'
-      } bulk AI color scan: scanned ${scannedCount} items, split ${splitProductsCount} multi-color items into ${createdVariantsCount} separate color products (${skippedCount} single-color skipped${
-        errorCount > 0 ? `, ${errorCount} errors` : ''
-      }).`,
-    });
-  };
-
-  const pct =
-    progress.total > 0 ? Math.min(100, Math.round((progress.scanned / progress.total) * 100)) : 0;
-
-  return (
-    <div
-      className="adm-cat-panel"
-      style={{
-        border: '1px solid rgba(214, 184, 128, 0.25)',
-        borderRadius: '14px',
-        padding: '1.1rem',
-        marginBottom: '1rem',
-        background: 'rgba(18, 8, 10, 0.72)',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '0.75rem',
-          marginBottom: '0.75rem',
-        }}
-      >
-        <div>
-          <h3 style={{ margin: 0, fontSize: '1.02rem', color: '#fff3dc', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-            <ScanSearch size={16} strokeWidth={1.6} />
-            <span>Bulk AI Color Separation (Google Lens + Gemini Vision)</span>
-          </h3>
-          <p className="adm-muted-note" style={{ margin: '0.3rem 0 0' }}>
-            Scans existing active multi-photo items, separates distinct colorways into individual listings, skips single-color items automatically, and copies each item&apos;s single video onto every separated color (no Discord alerts).
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="adm-secondary-btn"
-          onClick={onClose}
-          disabled={running}
-          title={running ? 'Pause before closing' : 'Close panel'}
-        >
-          <X size={15} strokeWidth={1.5} />
-          <span>Close</span>
-        </button>
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'flex-end',
-          gap: '0.75rem',
-          marginBottom: '0.85rem',
-        }}
-      >
-        <label className="adm-field" style={{ minWidth: '220px', marginBottom: 0 }}>
-          <span>Target batch ({pendingProducts.length} pending of {scopedProducts.length})</span>
-          <select
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-            disabled={running}
-          >
-            <option value="latest_100">
-              Latest 100 multi-photo items ({Math.min(100, multiPhotoProducts.length)})
-            </option>
-            <option value="with_video">
-              Multi-photo items with video ({multiPhotoProducts.filter((p) => Boolean(String(p?.video_url || '').trim())).length})
-            </option>
-            <option value="all">
-              All active multi-photo items ({multiPhotoProducts.length})
-            </option>
-          </select>
-        </label>
-
-        <label
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.45rem',
-            fontSize: '0.85rem',
-            color: '#f5e8cf',
-            cursor: running ? 'not-allowed' : 'pointer',
-            padding: '0.45rem 0',
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={archiveOriginal}
-            onChange={(e) => setArchiveOriginal(e.target.checked)}
-            disabled={running}
-          />
-          <span>Hide original combined item (inactive) after splitting</span>
-        </label>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginLeft: 'auto' }}>
-          {!running ? (
-            <button
-              type="button"
-              className="adm-primary-btn"
-              onClick={handleStart}
-              disabled={pendingProducts.length === 0}
-            >
-              <ScanSearch size={15} strokeWidth={1.5} />
-              <span>
-                Start Bulk AI Split ({pendingProducts.length})
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="adm-danger-btn"
-              onClick={() => {
-                stopRequestedRef.current = true;
-              }}
-            >
-              <X size={15} strokeWidth={1.5} />
-              <span>Pause / Stop</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="adm-secondary-btn"
-            onClick={handleResetHistory}
-            disabled={running || doneIds.length === 0}
-          >
-            <span>Reset cache ({doneIds.length})</span>
-          </button>
-        </div>
-      </div>
-
-      {(running || progress.scanned > 0) && (
-        <div
-          style={{
-            padding: '0.75rem',
-            borderRadius: '10px',
-            background: 'rgba(255, 255, 255, 0.04)',
-            border: '1px solid rgba(214, 184, 128, 0.16)',
-            marginBottom: logs.length > 0 ? '0.75rem' : 0,
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              gap: '0.5rem',
-              fontSize: '0.82rem',
-              color: '#f7ead2',
-              marginBottom: '0.4rem',
-            }}
-          >
-            <span>
-              {running && progress.currentName
-                ? `Analyzing "${progress.currentName}"...`
-                : `Completed ${progress.scanned} / ${progress.total}`}
-            </span>
-            <span>
-              {pct}% · Split: {progress.splitProducts} · Created: {progress.createdVariants} · Single-color skipped: {progress.skippedSingleColor} · Errors: {progress.errors}
-            </span>
-          </div>
-          <div
-            style={{
-              width: '100%',
-              height: '6px',
-              borderRadius: '999px',
-              background: 'rgba(255, 255, 255, 0.12)',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                width: `${pct}%`,
-                height: '100%',
-                background: 'linear-gradient(90deg, #d6b880, #f5dba5)',
-                transition: 'width 0.25s ease',
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {logs.length > 0 && (
-        <div
-          style={{
-            maxHeight: '170px',
-            overflowY: 'auto',
-            fontSize: '0.78rem',
-            lineHeight: 1.45,
-            padding: '0.6rem 0.75rem',
-            borderRadius: '8px',
-            background: 'rgba(0, 0, 0, 0.3)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-          }}
-        >
-          {logs.map((entry) => (
-            <div
-              key={entry.id}
-              style={{
-                color:
-                  entry.status === 'split'
-                    ? '#b7f5c8'
-                    : entry.status === 'error'
-                    ? '#ffb4b4'
-                    : 'rgba(255, 243, 220, 0.72)',
-              }}
-            >
-              {entry.status === 'split' ? '[SPLIT] ' : entry.status === 'error' ? '[ERROR] ' : '[SKIP] '}
-              {entry.text}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function AdminCatalogManager({
   products,
   categories,
@@ -2080,7 +1505,7 @@ export function AdminCatalogManager({
         )
       );
 
-      invokeLensAutofill(target.imageUrls[0], categories, { colorHint: target.colorHint })
+      invokeLensAutofill(target.imageUrls[0], categories)
         .then((res) => {
           aiInFlightRef.current.delete(target.queueId);
           if (!batchMountedRef.current) return;
@@ -2125,66 +1550,7 @@ export function AdminCatalogManager({
     );
   };
 
-  const handleSplitColorsIntoBatch = async ({
-    imageUrls: sourceImages = [],
-    videoUrl: sharedVideoUrl = '',
-    categoryId = '',
-    sellingPrice = '',
-    originalPrice = '',
-    stockQuantity = '5',
-    lowStockThreshold = '2',
-    postToDiscord = false,
-    sourceName = '',
-  } = {}) => {
-    const res = await invokeLensSplitColors(sourceImages, categories);
-    if (!res.ok) {
-      setFeedback({ type: 'error', text: res.error || 'Could not separate colors.' });
-      return { ok: false, error: res.error };
-    }
-
-    const startIndex =
-      batchQueue.reduce((max, item) => Math.max(max, item.itemNumber || 0), 0) + 1;
-    const entries = createColorSplitQueueEntries({
-      splitResult: res,
-      videoUrl: sharedVideoUrl,
-      categories,
-      forcedCategoryId: categoryId || res.categoryId,
-      sellingPrice,
-      originalPrice,
-      stockQuantity,
-      lowStockThreshold,
-      postToDiscord,
-      startIndex,
-    });
-
-    if (entries.length === 0) {
-      setFeedback({ type: 'error', text: 'No color groups could be created from those photos.' });
-      return { ok: false };
-    }
-
-    setBatchQueue((prev) => [...prev, ...entries]);
-    setEditorDraft(null);
-    setBatchOpen(true);
-
-    setFeedback({
-      type: 'success',
-      text: `Separated ${sourceName ? `"${sourceName}"` : 'item'} into ${entries.length} color product(s) via Google Lens AI${
-        sharedVideoUrl ? ' — shared video attached to every color' : ''
-      }.`,
-    });
-    return { ok: true, count: entries.length };
-  };
-
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [bulkSplitOpen, setBulkSplitOpen] = useState(false);
-
-  const multiPhotoActiveCount = useMemo(
-    () =>
-      (Array.isArray(products) ? products : []).filter(
-        (p) => p?.status === 'active' && extractOrderedProductImages(p).length >= 2
-      ).length,
-    [products]
-  );
 
   const catalogStats = useMemo(
     () => summarizeAdminCatalog(products, productViews, inventoryTransactions),
@@ -2360,19 +1726,6 @@ export function AdminCatalogManager({
           </span>
         </button>
 
-        <button
-          type="button"
-          className="adm-secondary-btn"
-          onClick={() => setBulkSplitOpen((prev) => !prev)}
-        >
-          <ScanSearch size={15} strokeWidth={1.5} />
-          <span>
-            {bulkSplitOpen
-              ? 'Hide bulk AI split'
-              : `Bulk split multi-color items (${multiPhotoActiveCount})`}
-          </span>
-        </button>
-
         <button type="button" className="adm-secondary-btn" onClick={handleExportInventoryCsv}>
           <Download size={15} strokeWidth={1.5} />
           <span>Export CSV</span>
@@ -2390,16 +1743,6 @@ export function AdminCatalogManager({
         />
       )}
 
-      {bulkSplitOpen && (
-        <BulkColorSplitPanel
-          products={products}
-          categories={categories}
-          onCatalogUpdated={onUpdated}
-          onClose={() => setBulkSplitOpen(false)}
-          setFeedback={setFeedback}
-        />
-      )}
-
       {batchOpen && (
         <QuickBatchUploader
           categories={categories}
@@ -2407,7 +1750,6 @@ export function AdminCatalogManager({
           queue={batchQueue}
           setQueue={setBatchQueue}
           onRetryAi={handleRetryBatchAi}
-          onSplitColors={handleSplitColorsIntoBatch}
           onCatalogUpdated={onUpdated}
           onClose={() => setBatchOpen(false)}
           setFeedback={setFeedback}
@@ -2424,7 +1766,6 @@ export function AdminCatalogManager({
             setEditorDraft(null);
             setBatchOpen(true);
           }}
-          onSplitColors={handleSplitColorsIntoBatch}
           onCancel={() => setEditorDraft(null)}
           onSaved={() => {
             setEditorDraft(null);
@@ -2571,7 +1912,6 @@ export function AdminCatalogManager({
               transactions={catalogStats.transactionsByProductId.get(prod.id) || []}
               discordWebhook={webhookByCatId.get(prod.category_id)}
               onEdit={handleOpenEdit}
-              onSplitColors={handleSplitColorsIntoBatch}
               onUpdated={onUpdated}
               setFeedback={setFeedback}
             />

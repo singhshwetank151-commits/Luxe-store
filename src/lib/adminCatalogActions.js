@@ -148,7 +148,7 @@ export async function uploadProductVideoToStorage(file, slugHint = 'item') {
   return { videoUrl: pub?.publicUrl || '', error: pub?.publicUrl ? '' : 'Missing public video URL.' };
 }
 
-export async function invokeLensAutofill(imageUrl, categories = [], { colorHint = '' } = {}) {
+export async function invokeLensAutofill(imageUrl, categories = []) {
   if (!supabase) {
     return { ok: false, error: 'Supabase client is not configured.' };
   }
@@ -161,15 +161,9 @@ export async function invokeLensAutofill(imageUrl, categories = [], { colorHint 
   }
 
   try {
-    const body = { imageUrl: cleanUrl };
-    const cleanHint = sanitizePlainText(colorHint || '', 48);
-    if (cleanHint) {
-      body.colorHint = cleanHint;
-    }
-
     const { data, error: fnErr } = await withNetworkGuard(
       supabase.functions.invoke('lens-ai-lookup', {
-        body,
+        body: { imageUrl: cleanUrl },
       }),
       35000
     );
@@ -202,102 +196,6 @@ export async function invokeLensAutofill(imageUrl, categories = [], { colorHint 
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to reach AI Lens lookup service.',
-    };
-  }
-}
-
-export async function invokeLensSplitColors(
-  imageUrls = [],
-  categories = [],
-  { sourceHint = '' } = {}
-) {
-  if (!supabase) {
-    return { ok: false, error: 'Supabase client is not configured.' };
-  }
-  const cleanUrls = (Array.isArray(imageUrls) ? imageUrls : [])
-    .map((u) => String(u || '').trim())
-    .filter((u) => /^https:\/\/[^\s<>]+$/i.test(u))
-    .slice(0, 12);
-
-  if (cleanUrls.length < 2) {
-    return {
-      ok: false,
-      error: 'Upload at least 2 public https:// photos to separate colors via AI & Google Lens.',
-    };
-  }
-
-  const body = { action: 'split_colors', imageUrls: cleanUrls };
-  const cleanHint = sanitizePlainText(sourceHint || '', 180);
-  if (cleanHint) body.sourceHint = cleanHint;
-
-  const callOnce = async () =>
-    withNetworkGuard(
-      supabase.functions.invoke('lens-ai-lookup', { body }),
-      45000
-    );
-
-  try {
-    let { data, error: fnErr } = await callOnce();
-    if (fnErr?.context?.status === 429) {
-      await new Promise((r) => setTimeout(r, 2200));
-      const retry = await callOnce();
-      data = retry.data;
-      fnErr = retry.error;
-    }
-
-    if (fnErr || !data?.ok || !Array.isArray(data.groups)) {
-      let serverError = data?.error || '';
-      if (!serverError && fnErr?.context && typeof fnErr.context.json === 'function') {
-        try {
-          const errJson = await fnErr.context.json();
-          serverError = errJson?.error || '';
-        } catch {
-          // Ignore malformed error JSON
-        }
-      }
-      return {
-        ok: false,
-        error: serverError || fnErr?.message || 'Could not separate colors from uploaded photos.',
-      };
-    }
-
-    const slug = sanitizePlainText(data.category_slug || '', 64).toLowerCase();
-    const matchedCat = (categories || []).find(
-      (c) => String(c?.slug || '').toLowerCase() === slug
-    );
-
-    const groups = data.groups
-      .map((g, idx) => {
-        const urls = (Array.isArray(g?.image_urls) ? g.image_urls : [])
-          .map((u) => String(u || '').trim())
-          .filter((u) => /^https:\/\/[^\s<>]+$/i.test(u));
-        return {
-          colorName: sanitizePlainText(g?.color_name || `Color ${idx + 1}`, 48) || `Color ${idx + 1}`,
-          title: sanitizePlainText(g?.title || '', 110),
-          shortDescription: sanitizePlainText(g?.short_description || '', 220),
-          imageIndices: Array.isArray(g?.image_indices) ? g.image_indices : [],
-          imageUrls: urls,
-        };
-      })
-      .filter((g) => g.imageUrls.length > 0);
-
-    if (groups.length === 0) {
-      return { ok: false, error: 'AI returned no color groups from these images.' };
-    }
-
-    return {
-      ok: true,
-      provider: sanitizePlainText(data.provider || 'Google Lens & Gemini Vision', 80),
-      baseName: sanitizePlainText(data.base_name || '', 80),
-      brand: sanitizePlainText(data.brand || 'Luxe Store', 60) || 'Luxe Store',
-      categoryId: matchedCat?.id || '',
-      confidence: data.confidence || 'medium',
-      groups,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Unable to reach AI color splitter.',
     };
   }
 }
