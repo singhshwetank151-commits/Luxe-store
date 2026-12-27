@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyAutofillToQueueEntry,
+  applySharedVideoToQueueEntries,
   computeSuggestedMrp,
   createBatchQueueEntry,
+  createColorSplitQueueEntries,
   isQueueEntryPublishable,
   normalizeLoadedBatchQueue,
   partitionMediaFiles,
@@ -150,4 +152,63 @@ test('Batch queue: partitionMediaFiles, forcedCategoryId lock, MRP markup, and d
   assert.equal(recovered.length, 1);
   assert.equal(recovered[0].aiStatus, 'queued');
   assert.equal(recovered[0].publishStatus, 'draft');
+});
+
+test('Batch queue: createColorSplitQueueEntries separates colors and attaches single video to every color', () => {
+  const splitEntries = createColorSplitQueueEntries({
+    splitResult: {
+      brand: 'Omega',
+      categoryId: 'cat-watches',
+      groups: [
+        {
+          colorName: 'Midnight Black',
+          title: 'Omega Seamaster — Midnight Black',
+          imageUrls: ['https://example.com/black-1.jpg', 'https://example.com/black-2.jpg'],
+        },
+        {
+          colorName: 'Rose Gold',
+          title: 'Omega Seamaster — Rose Gold',
+          imageUrls: ['https://example.com/rose-1.jpg'],
+        },
+      ],
+    },
+    videoUrl: 'https://example.com/shared-clip.mp4',
+    categories: CATEGORIES,
+    sellingPrice: '4999',
+    stockQuantity: '7',
+    postToDiscord: true,
+    startIndex: 10,
+  });
+
+  assert.equal(splitEntries.length, 2);
+  assert.equal(splitEntries[0].itemNumber, 10);
+  assert.equal(splitEntries[1].itemNumber, 11);
+  assert.deepEqual(splitEntries[0].imageUrls, [
+    'https://example.com/black-1.jpg',
+    'https://example.com/black-2.jpg',
+  ]);
+  assert.deepEqual(splitEntries[1].imageUrls, ['https://example.com/rose-1.jpg']);
+  assert.equal(splitEntries[0].videoUrl, 'https://example.com/shared-clip.mp4');
+  assert.equal(splitEntries[1].videoUrl, 'https://example.com/shared-clip.mp4');
+  assert.equal(splitEntries[0].sellingPrice, '4999');
+  assert.equal(splitEntries[1].colorHint, 'Rose Gold');
+
+  const enriched = applyAutofillToQueueEntry(splitEntries[1], {
+    name: 'Omega Seamaster Diver 300M',
+    brand: 'Omega',
+    categoryId: 'cat-watches',
+    specsText: 'Movement: Automatic',
+  });
+  assert.equal(enriched.name, 'Omega Seamaster Diver 300M — Rose Gold');
+  assert.match(enriched.specsText, /Colorway: Rose Gold/);
+
+  const updatedShared = applySharedVideoToQueueEntries(
+    [
+      { ...splitEntries[0], videoUrl: '', publishStatus: 'draft' },
+      { ...splitEntries[1], videoUrl: 'https://example.com/old.mp4', publishStatus: 'published' },
+    ],
+    'https://example.com/new-shared.mp4'
+  );
+  assert.equal(updatedShared[0].videoUrl, 'https://example.com/new-shared.mp4');
+  assert.equal(updatedShared[1].videoUrl, 'https://example.com/old.mp4');
 });

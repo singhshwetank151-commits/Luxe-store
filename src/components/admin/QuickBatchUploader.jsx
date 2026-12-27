@@ -18,14 +18,17 @@ import {
   MAX_PRODUCT_IMAGES,
 } from '../../lib/security';
 import {
+  applySharedVideoToQueueEntries,
   computeSuggestedMrp,
   createBatchQueueEntry,
+  createColorSplitQueueEntries,
   isQueueEntryPublishable,
   partitionMediaFiles,
   summarizeBatchQueue,
 } from '../../lib/batchQueue';
 import {
   createCatalogProductRecord,
+  invokeLensSplitColors,
   uploadProductImagesToStorage,
   uploadProductVideoToStorage,
 } from '../../lib/adminCatalogActions';
@@ -37,11 +40,13 @@ export function QuickBatchUploader({
   queue = [],
   setQueue,
   onRetryAi,
+  onSplitColors,
   onCatalogUpdated,
   onClose,
   setFeedback,
 }) {
-  const [uploadMode, setUploadMode] = useState('split'); // 'split' | 'gallery'
+  const [uploadMode, setUploadMode] = useState('split'); // 'split' | 'colors' | 'gallery'
+  const [splittingColors, setSplittingColors] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [imageUrls, setImageUrls] = useState([]);
@@ -90,11 +95,100 @@ export function QuickBatchUploader({
       return;
     }
 
+    if (uploadMode === 'colors' && images.length > 0 && imageUrls.length === 0) {
+      setUploadingAny(true);
+      try {
+        let sharedVideo = videoUrl || '';
+        if (!sharedVideo && videos.length > 0) {
+          setUploadStatusText('Uploading shared video...');
+          const vRes = await uploadProductVideoToStorage(videos[0], `batch-video-${nextCounterRef.current}`);
+          if (vRes.error) setFeedback({ type: 'error', text: vRes.error });
+          else if (vRes.videoUrl) sharedVideo = vRes.videoUrl;
+        }
+
+        setUploadStatusText(`Uploading ${images.length} photo(s) for AI color split...`);
+        const { uploadedUrls, errors } = await uploadProductImagesToStorage(
+          images,
+          `batch-colors-${nextCounterRef.current}`,
+          Math.min(12, MAX_PRODUCT_IMAGES)
+        );
+        if (errors.length > 0 && uploadedUrls.length === 0) {
+          setFeedback({ type: 'error', text: errors[0] });
+          return;
+        }
+
+        if (uploadedUrls.length === 1) {
+          const itemNum = nextCounterRef.current;
+          nextCounterRef.current += 1;
+          setQueue((prev) => [
+            ...prev,
+            createBatchQueueEntry({
+              imageUrls: uploadedUrls,
+              videoUrl: sharedVideo,
+              categories,
+              forcedCategoryId: defaultCategoryId,
+              stockQuantity: defaultStock,
+              postToDiscord: defaultDiscord,
+              index: itemNum,
+            }),
+          ]);
+          return;
+        }
+
+        if (uploadedUrls.length >= 2) {
+          setUploadStatusText('Separating colors via Google Lens AI Vision...');
+          if (onSplitColors) {
+            await onSplitColors({
+              imageUrls: uploadedUrls,
+              videoUrl: sharedVideo,
+              categoryId: defaultCategoryId,
+              stockQuantity: defaultStock,
+              postToDiscord: defaultDiscord,
+            });
+          } else {
+            const splitRes = await invokeLensSplitColors(uploadedUrls, categories);
+            if (!splitRes.ok) {
+              setFeedback({ type: 'error', text: splitRes.error || 'Could not separate colors.' });
+              return;
+            }
+            const startIndex = nextCounterRef.current;
+            const createdEntries = createColorSplitQueueEntries({
+              splitResult: splitRes,
+              videoUrl: sharedVideo,
+              categories,
+              forcedCategoryId: defaultCategoryId || splitRes.categoryId,
+              stockQuantity: defaultStock,
+              postToDiscord: defaultDiscord,
+              startIndex,
+            });
+            nextCounterRef.current += createdEntries.length;
+            setQueue((prev) => [...prev, ...createdEntries]);
+          }
+        }
+      } catch (err) {
+        setFeedback({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Unable to separate color photos.',
+        });
+      } finally {
+        setUploadingAny(false);
+        setUploadStatusText('');
+      }
+      return;
+    }
+
     if (uploadMode === 'split' && images.length > 0 && imageUrls.length === 0) {
       setUploadingAny(true);
       const created = [];
       let firstErr = '';
       try {
+        let sharedVideo = videoUrl || '';
+        if (!sharedVideo && videos.length > 0) {
+          setUploadStatusText('Uploading shared video...');
+          const vRes = await uploadProductVideoToStorage(videos[0], `batch-video-${nextCounterRef.current}`);
+          if (vRes.videoUrl) sharedVideo = vRes.videoUrl;
+        }
+
         for (let i = 0; i < images.length; i++) {
           const itemNum = nextCounterRef.current;
           nextCounterRef.current += 1;
@@ -106,15 +200,10 @@ export function QuickBatchUploader({
             1
           );
           if (uploadedUrls.length > 0) {
-            let pairedVideo = '';
-            if (images.length === 1 && videos.length > 0) {
-              const vRes = await uploadProductVideoToStorage(videos[0], `batch-${itemNum}`);
-              if (vRes.videoUrl) pairedVideo = vRes.videoUrl;
-            }
             created.push(
               createBatchQueueEntry({
                 imageUrls: uploadedUrls,
-                videoUrl: pairedVideo,
+                videoUrl: sharedVideo,
                 categories,
                 forcedCategoryId: defaultCategoryId,
                 stockQuantity: defaultStock,
@@ -226,6 +315,37 @@ export function QuickBatchUploader({
     setQueue((prev) => [...prev, entry]);
     setImageUrls([]);
     setVideoUrl('');
+  };
+
+  const handleSplitGalleryColors = async () => {
+    if (uploadingAny || splittingColors || imageUrls.length < 2) return;
+    setSplittingColors(true);
+    try {
+      if (onSplitColors) {
+        const res = await onSplitColors({
+          imageUrls,
+          videoUrl,
+          categoryId: defaultCategoryId,
+          stockQuantity: defaultStock,
+          postToDiscord: defaultDiscord,
+        });
+        if (res?.ok) {
+          setImageUrls([]);
+          setVideoUrl('');
+        }
+      }
+    } finally {
+      setSplittingColors(false);
+    }
+  };
+
+  const handleApplyVideoToDrafts = () => {
+    if (!videoUrl) return;
+    setQueue((prev) => applySharedVideoToQueueEntries(prev, videoUrl));
+    setFeedback({
+      type: 'success',
+      text: 'Attached shared video to every queued color item.',
+    });
   };
 
   const handleAddUrl = () => {
@@ -417,6 +537,13 @@ export function QuickBatchUploader({
           </button>
           <button
             type="button"
+            className={`adm-min-mode-btn ${uploadMode === 'colors' ? 'is-active' : ''}`}
+            onClick={() => setUploadMode('colors')}
+          >
+            Split colors (AI)
+          </button>
+          <button
+            type="button"
             className={`adm-min-mode-btn ${uploadMode === 'gallery' ? 'is-active' : ''}`}
             onClick={() => setUploadMode('gallery')}
           >
@@ -539,9 +666,11 @@ export function QuickBatchUploader({
             <strong>
               {uploadingAny
                 ? uploadStatusText || 'Uploading...'
+                : uploadMode === 'colors'
+                ? 'Drop color photos + 1 video — AI separates colors & keeps video on all'
                 : uploadMode === 'split'
-                ? 'Drop or select photos — each queues automatically'
-                : 'Drop photos & video for one item'}
+                ? 'Drop or select photos (+ optional shared video) — each queues automatically'
+                : 'Drop photos & video for one item (or split colors below)'}
             </strong>
             <small>Supports drag-and-drop and Ctrl+V paste</small>
           </div>
@@ -573,14 +702,41 @@ export function QuickBatchUploader({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            className="adm-primary-btn adm-btn-sm"
-            disabled={imageUrls.length === 0 || uploadingAny}
-            onClick={handleQueueGalleryDraft}
-          >
-            <span>Queue item →</span>
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {videoUrl && queue.some((it) => it.publishStatus !== 'published') && (
+              <button
+                type="button"
+                className="adm-secondary-btn adm-btn-sm"
+                disabled={uploadingAny}
+                onClick={handleApplyVideoToDrafts}
+              >
+                <Video size={12} />
+                <span>Apply video to all drafts</span>
+              </button>
+            )}
+            {imageUrls.length >= 2 && onSplitColors && (
+              <button
+                type="button"
+                className="adm-secondary-btn adm-btn-sm"
+                disabled={uploadingAny || splittingColors}
+                onClick={handleSplitGalleryColors}
+              >
+                <span>
+                  {splittingColors
+                    ? 'Separating colors...'
+                    : `Split colors via AI (${imageUrls.length})`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="adm-primary-btn adm-btn-sm"
+              disabled={imageUrls.length === 0 || uploadingAny || splittingColors}
+              onClick={handleQueueGalleryDraft}
+            >
+              <span>Queue item →</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -621,7 +777,12 @@ export function QuickBatchUploader({
                           : 'Product title'
                       }
                       value={item.name}
-                      onChange={(e) => updateQueueItem(item.queueId, { name: e.target.value })}
+                      onChange={(e) =>
+                        updateQueueItem(item.queueId, {
+                          name: e.target.value,
+                          nameAutoSeeded: false,
+                        })
+                      }
                     />
 
                     <div className="adm-min-subline">
@@ -643,6 +804,12 @@ export function QuickBatchUploader({
                           </option>
                         ))}
                       </select>
+
+                      {item.videoUrl && (
+                        <span>
+                          · <Video size={11} /> Shared video
+                        </span>
+                      )}
 
                       {item.aiStatus === 'analyzing' && (
                         <span>
@@ -791,7 +958,10 @@ export function QuickBatchUploader({
                           disabled={isPublished}
                           value={item.sku}
                           onChange={(e) =>
-                            updateQueueItem(item.queueId, { sku: e.target.value.toUpperCase() })
+                            updateQueueItem(item.queueId, {
+                              sku: e.target.value.toUpperCase(),
+                              skuAutoSeeded: false,
+                            })
                           }
                         />
                       </label>

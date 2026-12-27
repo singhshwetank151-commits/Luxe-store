@@ -58,8 +58,15 @@ export function createBatchQueueEntry({
   lowStockThreshold = '2',
   postToDiscord = true,
   index = 1,
+  name = '',
+  brand = 'Luxe Store',
+  sellingPrice = '',
+  originalPrice = '',
+  colorHint = '',
 }) {
   const lockCat = String(forcedCategoryId || '').trim();
+  const cleanName = String(name || '').trim();
+  const cleanColor = String(colorHint || '').trim();
   return {
     queueId: makeBatchItemId(),
     itemNumber: index,
@@ -70,13 +77,16 @@ export function createBatchQueueEntry({
     publishStatus: 'draft', // 'draft' | 'publishing' | 'published' | 'error'
     publishError: '',
     publishedProductId: null,
-    name: '',
-    brand: 'Luxe Store',
-    sku: makeSuggestedProductSku(`item${index}`),
+    name: cleanName,
+    nameAutoSeeded: Boolean(cleanName),
+    skuAutoSeeded: Boolean(cleanName),
+    colorHint: cleanColor,
+    brand: String(brand || 'Luxe Store').trim() || 'Luxe Store',
+    sku: makeSuggestedProductSku(cleanName || `item${index}`),
     categoryId: lockCat || categories[0]?.id || '',
     categoryLocked: Boolean(lockCat),
-    sellingPrice: '',
-    originalPrice: '',
+    sellingPrice: sellingPrice != null && sellingPrice !== '' ? String(sellingPrice) : '',
+    originalPrice: originalPrice != null && originalPrice !== '' ? String(originalPrice) : '',
     stockQuantity: String(stockQuantity || '5'),
     lowStockThreshold: String(lowStockThreshold || '2'),
     shortDescription: '',
@@ -90,6 +100,51 @@ export function createBatchQueueEntry({
   };
 }
 
+export function createColorSplitQueueEntries({
+  splitResult,
+  videoUrl = '',
+  categories = [],
+  forcedCategoryId = '',
+  sellingPrice = '',
+  originalPrice = '',
+  stockQuantity = '5',
+  lowStockThreshold = '2',
+  postToDiscord = true,
+  startIndex = 1,
+}) {
+  const groups = Array.isArray(splitResult?.groups) ? splitResult.groups : [];
+  const sharedVideo = String(videoUrl || '').trim();
+  const resolvedCategoryId = String(forcedCategoryId || splitResult?.categoryId || '').trim();
+
+  return groups
+    .filter((g) => Array.isArray(g?.imageUrls) && g.imageUrls.length > 0)
+    .map((group, idx) =>
+      createBatchQueueEntry({
+        imageUrls: group.imageUrls,
+        videoUrl: sharedVideo,
+        categories,
+        forcedCategoryId: resolvedCategoryId,
+        stockQuantity,
+        lowStockThreshold,
+        postToDiscord,
+        index: startIndex + idx,
+        name: group.title || '',
+        brand: splitResult?.brand || 'Luxe Store',
+        sellingPrice,
+        originalPrice,
+        colorHint: group.colorName || '',
+      })
+    );
+}
+
+export function applySharedVideoToQueueEntries(entries = [], videoUrl = '') {
+  const sharedVideo = String(videoUrl || '').trim();
+  if (!sharedVideo) return entries;
+  return (Array.isArray(entries) ? entries : []).map((entry) =>
+    entry && entry.publishStatus !== 'published' ? { ...entry, videoUrl: sharedVideo } : entry
+  );
+}
+
 export function applyAutofillToQueueEntry(entry, ai) {
   if (!entry) return entry;
   if (!ai || !ai.name) {
@@ -100,13 +155,24 @@ export function applyAutofillToQueueEntry(entry, ai) {
     };
   }
 
-  const nextName = entry.name.trim() ? entry.name : ai.name;
+  let nextName = !entry.name.trim() || entry.nameAutoSeeded ? ai.name : entry.name;
+  const colorHint = String(entry.colorHint || '').trim();
+  if (colorHint && !nextName.toLowerCase().includes(colorHint.toLowerCase())) {
+    nextName = `${nextName} — ${colorHint}`;
+  }
+
   const nextBrand =
     entry.brand.trim() && entry.brand.trim() !== 'Luxe Store'
       ? entry.brand
       : ai.brand || entry.brand || 'Luxe Store';
-  const hasAutoSku = /^LS-(ITEM\d*|LUXE|TIME)-\d{3}$/.test(entry.sku || '');
+  const hasAutoSku =
+    Boolean(entry.skuAutoSeeded) || /^LS-(ITEM\d*|LUXE|TIME)-\d{3}$/.test(entry.sku || '');
   const nextSku = hasAutoSku ? makeSuggestedProductSku(nextName || nextBrand) : entry.sku;
+
+  let nextSpecs = entry.specsText.trim() ? entry.specsText : ai.specsText || '';
+  if (colorHint && !/color(?:way|\/finish)?\s*:/i.test(nextSpecs)) {
+    nextSpecs = nextSpecs ? `Colorway: ${colorHint}\n${nextSpecs}` : `Colorway: ${colorHint}`;
+  }
 
   return {
     ...entry,
@@ -115,6 +181,8 @@ export function applyAutofillToQueueEntry(entry, ai) {
     aiProvider: ai.provider || 'AI & Google Lens',
     aiConfidence: ai.confidence || 'medium',
     name: nextName,
+    nameAutoSeeded: false,
+    skuAutoSeeded: false,
     brand: nextBrand,
     sku: nextSku,
     categoryId: entry.categoryLocked ? entry.categoryId : ai.categoryId || entry.categoryId,
@@ -124,7 +192,7 @@ export function applyAutofillToQueueEntry(entry, ai) {
     fullDescription: entry.fullDescription.trim()
       ? entry.fullDescription
       : ai.fullDescription || '',
-    specsText: entry.specsText.trim() ? entry.specsText : ai.specsText || '',
+    specsText: nextSpecs,
   };
 }
 

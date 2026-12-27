@@ -32,6 +32,7 @@ import {
 } from '../../lib/inventorySummary';
 import {
   applyAutofillToQueueEntry,
+  createColorSplitQueueEntries,
   loadSavedBatchQueue,
   makeSuggestedProductSku as makeSuggestedSku,
   saveBatchQueue,
@@ -41,6 +42,7 @@ import {
   createCatalogProductRecord,
   dispatchDiscordProductWebhook,
   invokeLensAutofill,
+  invokeLensSplitColors,
   syncProductImagesTable,
   uploadProductImagesToStorage,
   uploadProductVideoToStorage,
@@ -108,6 +110,7 @@ function ProductEditorForm({
   categories,
   discordWebhooks = [],
   onSwitchToBatch,
+  onSplitColors,
   onCancel,
   onSaved,
   setFeedback,
@@ -118,6 +121,7 @@ function ProductEditorForm({
   const [uploadingCount, setUploadingCount] = useState(0);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [identifyingImage, setIdentifyingImage] = useState(false);
+  const [splittingColors, setSplittingColors] = useState(false);
   const [autoLensOnUpload, setAutoLensOnUpload] = useState(!isEditing);
   const [lensInfo, setLensInfo] = useState(null);
   const [lensStatus, setLensStatus] = useState(null);
@@ -265,6 +269,30 @@ function ProductEditorForm({
       return;
     }
     runLensLookup(coverImageUrl, { mode: 'manual' });
+  };
+
+  const handleSplitColorsClick = async () => {
+    if (!onSplitColors || imageUrls.length < 2 || splittingColors) return;
+    setSplittingColors(true);
+    setBothStatus({
+      type: 'loading',
+      text: `Scanning ${imageUrls.length} uploaded photos with Google Lens AI Vision to separate each color...`,
+    });
+    try {
+      await onSplitColors({
+        imageUrls,
+        videoUrl: form.videoUrl || latestVideoUrlRef.current || '',
+        categoryId: form.categoryId,
+        sellingPrice: form.sellingPrice,
+        originalPrice: form.originalPrice,
+        stockQuantity: form.stockQuantity,
+        lowStockThreshold: form.lowStockThreshold,
+        postToDiscord: Boolean(form.postToDiscord),
+        sourceName: form.name,
+      });
+    } finally {
+      if (mountedRef.current) setSplittingColors(false);
+    }
   };
 
   const handleAddImageUrl = () => {
@@ -782,7 +810,7 @@ function ProductEditorForm({
               <button
                 type="button"
                 className="adm-secondary-btn adm-lens-btn"
-                disabled={!effectiveLensUrl || identifyingImage || uploadingImage}
+                disabled={!effectiveLensUrl || identifyingImage || uploadingImage || splittingColors}
                 onClick={handleManualLensClick}
               >
                 <ScanSearch size={15} strokeWidth={1.5} />
@@ -792,6 +820,22 @@ function ProductEditorForm({
                     : 'Auto-fill from image (AI & Lens)'}
                 </span>
               </button>
+
+              {imageUrls.length >= 2 && onSplitColors && (
+                <button
+                  type="button"
+                  className="adm-secondary-btn adm-lens-btn"
+                  disabled={splittingColors || identifyingImage || uploadingAny}
+                  onClick={handleSplitColorsClick}
+                >
+                  <Layers size={15} strokeWidth={1.5} />
+                  <span>
+                    {splittingColors
+                      ? 'Separating colors (AI)...'
+                      : `Separate colors via AI & Lens (${imageUrls.length} photos)`}
+                  </span>
+                </button>
+              )}
 
               {manualLensUrl && (
                 <a
@@ -1006,6 +1050,7 @@ function ProductCatalogCard({
   transactions = [],
   discordWebhook,
   onEdit,
+  onSplitColors,
   onUpdated,
   setFeedback,
 }) {
@@ -1162,6 +1207,30 @@ function ProductCatalogCard({
     }
   };
 
+  const handleSplitExistingColors = async () => {
+    if (!onSplitColors || photos.length < 2 || busyAction) return;
+    setBusyAction('split-colors');
+    setFeedback({
+      type: 'loading',
+      text: `Scanning ${photos.length} photos of ${product.name} via Google Lens AI Vision to separate colors...`,
+    });
+    try {
+      await onSplitColors({
+        imageUrls: photos,
+        videoUrl: product.video_url || '',
+        categoryId: product.category_id || '',
+        sellingPrice: product.selling_price ?? '',
+        originalPrice: product.original_price ?? '',
+        stockQuantity: String(inv.availableQuantity ?? 5),
+        lowStockThreshold: String(inv.lowStockThreshold ?? 2),
+        postToDiscord: false,
+        sourceName: product.name,
+      });
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   return (
     <article className="adm-list-card">
       <div className="adm-list-card-top">
@@ -1237,6 +1306,17 @@ function ProductCatalogCard({
             <Edit3 size={15} strokeWidth={1.5} />
             <span>Edit</span>
           </button>
+          {photos.length >= 2 && onSplitColors && (
+            <button
+              type="button"
+              className="adm-secondary-btn"
+              disabled={Boolean(busyAction)}
+              onClick={handleSplitExistingColors}
+            >
+              <ScanSearch size={14} strokeWidth={1.5} />
+              <span>{busyAction === 'split-colors' ? 'Splitting...' : 'Split colors (AI)'}</span>
+            </button>
+          )}
           <a
             href={`/product/${encodeURIComponent(product.slug || product.id)}`}
             target="_blank"
@@ -1505,7 +1585,7 @@ export function AdminCatalogManager({
         )
       );
 
-      invokeLensAutofill(target.imageUrls[0], categories)
+      invokeLensAutofill(target.imageUrls[0], categories, { colorHint: target.colorHint })
         .then((res) => {
           aiInFlightRef.current.delete(target.queueId);
           if (!batchMountedRef.current) return;
@@ -1548,6 +1628,56 @@ export function AdminCatalogManager({
         entry.queueId === queueId ? { ...entry, aiStatus: 'queued', aiError: '' } : entry
       )
     );
+  };
+
+  const handleSplitColorsIntoBatch = async ({
+    imageUrls: sourceImages = [],
+    videoUrl: sharedVideoUrl = '',
+    categoryId = '',
+    sellingPrice = '',
+    originalPrice = '',
+    stockQuantity = '5',
+    lowStockThreshold = '2',
+    postToDiscord = false,
+    sourceName = '',
+  } = {}) => {
+    const res = await invokeLensSplitColors(sourceImages, categories);
+    if (!res.ok) {
+      setFeedback({ type: 'error', text: res.error || 'Could not separate colors.' });
+      return { ok: false, error: res.error };
+    }
+
+    const startIndex =
+      batchQueue.reduce((max, item) => Math.max(max, item.itemNumber || 0), 0) + 1;
+    const entries = createColorSplitQueueEntries({
+      splitResult: res,
+      videoUrl: sharedVideoUrl,
+      categories,
+      forcedCategoryId: categoryId || res.categoryId,
+      sellingPrice,
+      originalPrice,
+      stockQuantity,
+      lowStockThreshold,
+      postToDiscord,
+      startIndex,
+    });
+
+    if (entries.length === 0) {
+      setFeedback({ type: 'error', text: 'No color groups could be created from those photos.' });
+      return { ok: false };
+    }
+
+    setBatchQueue((prev) => [...prev, ...entries]);
+    setEditorDraft(null);
+    setBatchOpen(true);
+
+    setFeedback({
+      type: 'success',
+      text: `Separated ${sourceName ? `"${sourceName}"` : 'item'} into ${entries.length} color product(s) via Google Lens AI${
+        sharedVideoUrl ? ' — shared video attached to every color' : ''
+      }.`,
+    });
+    return { ok: true, count: entries.length };
   };
 
   const [categoriesOpen, setCategoriesOpen] = useState(false);
@@ -1750,6 +1880,7 @@ export function AdminCatalogManager({
           queue={batchQueue}
           setQueue={setBatchQueue}
           onRetryAi={handleRetryBatchAi}
+          onSplitColors={handleSplitColorsIntoBatch}
           onCatalogUpdated={onUpdated}
           onClose={() => setBatchOpen(false)}
           setFeedback={setFeedback}
@@ -1766,6 +1897,7 @@ export function AdminCatalogManager({
             setEditorDraft(null);
             setBatchOpen(true);
           }}
+          onSplitColors={handleSplitColorsIntoBatch}
           onCancel={() => setEditorDraft(null)}
           onSaved={() => {
             setEditorDraft(null);
@@ -1912,6 +2044,7 @@ export function AdminCatalogManager({
               transactions={catalogStats.transactionsByProductId.get(prod.id) || []}
               discordWebhook={webhookByCatId.get(prod.category_id)}
               onEdit={handleOpenEdit}
+              onSplitColors={handleSplitColorsIntoBatch}
               onUpdated={onUpdated}
               setFeedback={setFeedback}
             />

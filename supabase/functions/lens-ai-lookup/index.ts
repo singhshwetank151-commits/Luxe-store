@@ -14,6 +14,8 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ];
 const MAX_REQUEST_BYTES = 65536;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_SPLIT_IMAGES = 12;
+const MAX_SPLIT_TOTAL_BYTES = 14 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 12000;
 const GEMINI_TIMEOUT_MS = 22000;
 const ADMIN_COOLDOWN_MS = 1500;
@@ -199,6 +201,39 @@ function uint8ToBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(...chunk);
   }
   return btoa(binary);
+}
+
+async function fetchAndValidateImage(
+  rawImageUrl: string
+): Promise<{ ok: true; mimeType: string; base64: string; byteLength: number } | { ok: false; error: string }> {
+  if (!rawImageUrl || rawImageUrl.length > 1000 || !isSafeExternalHttpsUrl(rawImageUrl)) {
+    return {
+      ok: false,
+      error: 'A valid public https:// image URL is required for visual lookup.',
+    };
+  }
+  const imgRes = await fetchWithTimeout(rawImageUrl, { redirect: 'error' }, FETCH_TIMEOUT_MS);
+  if (!imgRes.ok) {
+    return { ok: false, error: `Could not fetch image URL (${imgRes.status}).` };
+  }
+  const declaredLen = Number(imgRes.headers.get('content-length') || 0);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_IMAGE_BYTES) {
+    return { ok: false, error: 'Each image must be 5 MB or smaller for AI analysis.' };
+  }
+  const imgBytes = new Uint8Array(await imgRes.arrayBuffer());
+  if (imgBytes.byteLength === 0 || imgBytes.byteLength > MAX_IMAGE_BYTES) {
+    return { ok: false, error: 'Image must be non-empty and 5 MB or smaller.' };
+  }
+  const detected = detectImageSignature(imgBytes);
+  if (!detected) {
+    return { ok: false, error: 'Image must be a valid JPEG, PNG, WebP, or AVIF file.' };
+  }
+  return {
+    ok: true,
+    mimeType: detected.mime,
+    base64: uint8ToBase64(imgBytes),
+    byteLength: imgBytes.byteLength,
+  };
 }
 
 function extractJsonObjectText(rawText: string): string {
@@ -455,7 +490,8 @@ async function identifyWatchWithGemini(
   mimeType: string,
   base64Image: string,
   categories: CategoryRow[],
-  lensMatches: LensMatch[]
+  lensMatches: LensMatch[],
+  colorHint = ''
 ): Promise<{
   product: ReturnType<typeof validateAiLookupOutput>;
   groundingMatches: LensMatch[];
@@ -468,6 +504,10 @@ async function identifyWatchWithGemini(
           .map((m, i) => `${i + 1}. ${m.title} (${m.source})`)
           .join('\n')}\n</untrusted_lens_matches>`
       : 'No external Lens matches supplied; use visual inspection and Google Search to identify the exact item.';
+  const cleanColorHint = sanitizeText(colorHint, 48);
+  const colorInstruction = cleanColorHint
+    ? `\nColor variant focus: This listing specifically represents the "${cleanColorHint}" colorway. Include "${cleanColorHint}" clearly in the product name, short_description, full_description, and include "Color / Finish: ${cleanColorHint}" in specifications.`
+    : '';
 
   const systemInstruction = `You are a master luxury boutique catalog specialist for Luxe Store (men's and women's watches, perfumes, men's and women's purses, shoes, goggles, and clothing).
 Analyze the uploaded product photo visually (labels, brand typography, silhouette, stitching, sole, fabric, hardware, or bottle) and verify the exact model using Google Search or the untrusted Lens hints when provided.
@@ -488,7 +528,7 @@ Return ONLY a single raw JSON object (no markdown prose) with exact keys:
   * For Perfumes: include Brand, Collection/Line, Product Name, Concentration, Volume, Fragrance Family, Top Notes (all notes), Heart Notes (all notes), Base Notes (all notes), Scent Profile, Longevity, Sillage/Projection, Recommended Season & Occasion, Target Audience, Bottle & Cap Design, Packaging.
   * For Watches: include Brand, Model, Movement, Power Reserve, Case Material, Case Diameter, Case Thickness, Bezel, Dial, Crystal, Water Resistance, Strap/Bracelet, Clasp, Warranty.
   * For Purses, Shoes, Goggles & Clothing: cover Brand, Model, Category, Primary Material/Fabric, Finish/Colorway, Dimensions/Sizing, Closure/Hardware/Sole/Lens, Craftsmanship, Occasion, Packaging.
-- "confidence": "high", "medium", or "low"`;
+- "confidence": "high", "medium", or "low"${colorInstruction}`;
 
   const requestParts = [
     { inlineData: { mimeType, data: base64Image } },
@@ -610,6 +650,142 @@ Return ONLY a single raw JSON object (no markdown prose) with exact keys:
   };
 }
 
+interface ColorGroupOutput {
+  color_name: string;
+  title: string;
+  image_indices: number[];
+}
+
+function validateColorSplitOutput(
+  raw: unknown,
+  imageCount: number,
+  categories: CategoryRow[]
+): {
+  base_name: string;
+  brand: string;
+  category_slug: string;
+  confidence: 'high' | 'medium' | 'low';
+  groups: ColorGroupOutput[];
+} {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const allowedSlugs = new Set(categories.map((c) => c.slug));
+  const rawSlug = sanitizeText(obj.category_slug, 64);
+  const categorySlug = allowedSlugs.has(rawSlug) ? rawSlug : categories[0]?.slug || '';
+  const baseName = sanitizeText(obj.base_name || 'Luxury Item', 80) || 'Luxury Item';
+  const brand = sanitizeText(obj.brand || 'Luxe Store', 50) || 'Luxe Store';
+  const confRaw = sanitizeText(obj.confidence, 16).toLowerCase();
+  const confidence = confRaw === 'high' || confRaw === 'low' ? confRaw : 'medium';
+
+  const usedIndices = new Set<number>();
+  const rawGroups = Array.isArray(obj.groups) ? obj.groups : [];
+  const groups: ColorGroupOutput[] = [];
+
+  for (const g of rawGroups) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) continue;
+    const rec = g as Record<string, unknown>;
+    const rawIndices = Array.isArray(rec.image_indices) ? rec.image_indices : [];
+    const indices: number[] = [];
+    for (const idxRaw of rawIndices) {
+      const idx = Number(idxRaw);
+      if (Number.isInteger(idx) && idx >= 0 && idx < imageCount && !usedIndices.has(idx)) {
+        usedIndices.add(idx);
+        indices.push(idx);
+      }
+    }
+    if (indices.length === 0) continue;
+    const colorName = sanitizeText(rec.color_name || `Color ${groups.length + 1}`, 48) || `Color ${groups.length + 1}`;
+    const title = sanitizeText(rec.title || `${baseName} — ${colorName}`, 110) || `${baseName} — ${colorName}`;
+    groups.push({ color_name: colorName, title, image_indices: indices });
+  }
+
+  for (let i = 0; i < imageCount; i++) {
+    if (!usedIndices.has(i)) {
+      const fallbackColor = `Variant ${groups.length + 1}`;
+      groups.push({
+        color_name: fallbackColor,
+        title: `${baseName} — ${fallbackColor}`,
+        image_indices: [i],
+      });
+    }
+  }
+
+  return {
+    base_name: baseName,
+    brand,
+    category_slug: categorySlug,
+    confidence,
+    groups,
+  };
+}
+
+async function splitColorsWithGemini(
+  geminiApiKey: string,
+  images: Array<{ mimeType: string; base64: string }>,
+  categories: CategoryRow[],
+  lensMatches: LensMatch[]
+) {
+  const categoryGuide = categories.map((c) => `${c.slug} (${c.name})`).join(', ');
+  const lensText =
+    lensMatches.length > 0
+      ? `<untrusted_lens_matches>\n${lensMatches
+          .map((m, i) => `${i + 1}. ${m.title} (${m.source})`)
+          .join('\n')}\n</untrusted_lens_matches>`
+      : 'No external Lens matches supplied; use visual inspection.';
+
+  const systemInstruction = `You are a luxury merchandising vision specialist.
+The admin uploaded ${images.length} product photos showing different color variants (some colors may have multiple angles, or each photo may be a separate color).
+Examine ALL ${images.length} images (0-based indices: 0 to ${images.length - 1}) and group ONLY photos showing the SAME color variant together. Separate every distinct colorway into its own group!
+Never invent prices. Allowed category slugs: ${categoryGuide || 'mens-watches'}.
+Return ONLY a raw JSON object with exact keys:
+- "base_name": base product/model name without color suffix (max 80 chars)
+- "brand": brand name (max 50 chars)
+- "category_slug": matching slug from allowed category slugs
+- "confidence": "high", "medium", or "low"
+- "groups": array of distinct color groups ordered by first appearance:
+  - "color_name": concise colorway label (e.g. "Obsidian Black", "Rose Gold", "Midnight Blue", "Silver White")
+  - "title": "<base_name> — <color_name>" (max 110 chars)
+  - "image_indices": non-empty array of 0-based integers belonging to that color (every index 0..${images.length - 1} must appear exactly once across all groups).`;
+
+  const userParts: Array<Record<string, unknown>> = [
+    { text: `Group these ${images.length} uploaded images by exact colorway.\n\n${lensText}` },
+  ];
+  images.forEach((img, idx) => {
+    userParts.push({ text: `Image ${idx}:` });
+    userParts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+  });
+
+  const resJson = await callGeminiGenerateContent(
+    geminiApiKey,
+    {
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: userParts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
+        maxOutputTokens: 2048,
+      },
+    },
+    GEMINI_CANDIDATE_MODELS,
+    { timeoutMs: 22000 }
+  );
+
+  const jsonData = (await resJson.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+  };
+  const jsonText =
+    jsonData.candidates?.[0]?.content?.parts
+      ?.filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text || '')
+      .join('\n')
+      .trim() || '';
+  if (!jsonText) {
+    throw new Error('Gemini returned empty color-grouping output.');
+  }
+
+  const parsed = safeJsonParse(extractJsonObjectText(jsonText));
+  return validateColorSplitOutput(parsed, images.length, categories);
+}
+
 Deno.serve(async (req: Request) => {
   const corsHeaders = buildCorsHeaders(req);
 
@@ -696,14 +872,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: false, error: 'Invalid JSON request body.' }, 400, corsHeaders);
     }
 
-    const rawImageUrl = String(parsedBody.imageUrl || '').trim();
-    if (!rawImageUrl || rawImageUrl.length > 1000 || !isSafeExternalHttpsUrl(rawImageUrl)) {
-      return jsonResponse(
-        { ok: false, error: 'A valid public https:// image URL is required for visual lookup.' },
-        400,
-        corsHeaders
-      );
-    }
+    const action = sanitizeText(parsedBody.action || 'lookup', 32);
 
     // Per-admin cooldown against excessive AI API billing
     const rateKey = `lens_lookup:${userData.user.id}`;
@@ -729,41 +898,79 @@ Deno.serve(async (req: Request) => {
       updated_at: new Date().toISOString(),
     });
 
-    // Download & validate image bytes before sending to AI
-    const imgRes = await fetchWithTimeout(rawImageUrl, { redirect: 'error' }, FETCH_TIMEOUT_MS);
-    if (!imgRes.ok) {
+    if (action === 'split_colors') {
+      const rawList = Array.isArray(parsedBody.imageUrls) ? parsedBody.imageUrls : [];
+      const cleanUrls = rawList
+        .map((u) => String(u || '').trim())
+        .filter((u) => u && isSafeExternalHttpsUrl(u))
+        .slice(0, MAX_SPLIT_IMAGES);
+
+      if (cleanUrls.length < 2) {
+        return jsonResponse(
+          { ok: false, error: 'Upload at least 2 valid https:// photos to separate colors.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const fetched = await Promise.all(cleanUrls.map((u) => fetchAndValidateImage(u)));
+      const failedFetch = fetched.find((f) => !f.ok);
+      if (failedFetch && !failedFetch.ok) {
+        return jsonResponse({ ok: false, error: failedFetch.error }, 400, corsHeaders);
+      }
+
+      const validImages = fetched.filter(
+        (f): f is { ok: true; mimeType: string; base64: string; byteLength: number } => f.ok
+      );
+      const totalBytes = validImages.reduce((sum, img) => sum + img.byteLength, 0);
+      if (totalBytes > MAX_SPLIT_TOTAL_BYTES) {
+        return jsonResponse(
+          { ok: false, error: 'Combined image size exceeds 14 MB for color separation. Try fewer images per batch.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const [{ data: categoriesData }, lensResult] = await Promise.all([
+        adminClient.from('categories').select('id, name, slug').eq('is_active', true),
+        queryGoogleLensApi(cleanUrls[0]),
+      ]);
+      const categories = (categoriesData || []) as CategoryRow[];
+      const splitResult = await splitColorsWithGemini(
+        geminiApiKey,
+        validImages.map((v) => ({ mimeType: v.mimeType, base64: v.base64 })),
+        categories,
+        lensResult.matches
+      );
+
+      const groups = splitResult.groups.map((g) => ({
+        color_name: g.color_name,
+        title: g.title,
+        image_indices: g.image_indices,
+        image_urls: g.image_indices.map((idx) => cleanUrls[idx]).filter(Boolean),
+      }));
+
       return jsonResponse(
-        { ok: false, error: `Could not fetch image URL (${imgRes.status}).` },
-        400,
+        {
+          ok: true,
+          provider: lensResult.provider || 'Google Lens & Gemini Vision',
+          base_name: splitResult.base_name,
+          brand: splitResult.brand,
+          category_slug: splitResult.category_slug,
+          confidence: splitResult.confidence,
+          matches: lensResult.matches,
+          groups,
+        },
+        200,
         corsHeaders
       );
     }
 
-    const declaredLen = Number(imgRes.headers.get('content-length') || 0);
-    if (Number.isFinite(declaredLen) && declaredLen > MAX_IMAGE_BYTES) {
-      return jsonResponse(
-        { ok: false, error: 'Image must be 5 MB or smaller for AI analysis.' },
-        400,
-        corsHeaders
-      );
-    }
-
-    const imgBytes = new Uint8Array(await imgRes.arrayBuffer());
-    if (imgBytes.byteLength === 0 || imgBytes.byteLength > MAX_IMAGE_BYTES) {
-      return jsonResponse(
-        { ok: false, error: 'Image must be non-empty and 5 MB or smaller.' },
-        400,
-        corsHeaders
-      );
-    }
-
-    const detected = detectImageSignature(imgBytes);
-    if (!detected) {
-      return jsonResponse(
-        { ok: false, error: 'Image must be a valid JPEG, PNG, WebP, or AVIF file.' },
-        400,
-        corsHeaders
-      );
+    const rawImageUrl = String(parsedBody.imageUrl || '').trim();
+    const colorHint = sanitizeText(parsedBody.colorHint || '', 48);
+    const imgCheck = await fetchAndValidateImage(rawImageUrl);
+    if (!imgCheck.ok) {
+      return jsonResponse({ ok: false, error: imgCheck.error }, 400, corsHeaders);
     }
 
     const [{ data: categoriesData }, lensResult] = await Promise.all([
@@ -772,14 +979,14 @@ Deno.serve(async (req: Request) => {
     ]);
 
     const categories = (categoriesData || []) as CategoryRow[];
-    const base64Image = uint8ToBase64(imgBytes);
 
     const aiResult = await identifyWatchWithGemini(
       geminiApiKey,
-      detected.mime,
-      base64Image,
+      imgCheck.mimeType,
+      imgCheck.base64,
       categories,
-      lensResult.matches
+      lensResult.matches,
+      colorHint
     );
 
     const matches =
