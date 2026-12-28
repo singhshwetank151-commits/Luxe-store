@@ -29,6 +29,7 @@ import { trackJourneyEvent, trackProductEvent } from '../lib/analytics';
 import { getDiscountPercent } from '../lib/inventorySummary';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
+import { ProductVideoPlayer } from './ProductVideoPlayer';
 import { CollectionSkeleton } from './PageSkeleton';
 import './RunwayLookbook.css';
 
@@ -922,15 +923,12 @@ export function RunwayLookbook({
                       className="rlb-carousel-slide"
                     >
                       {slide.type === 'video' ? (
-                        <video
+                        <ProductVideoPlayer
                           src={slide.url}
                           poster={featuredProduct?.image || undefined}
-                          controls
-                          autoPlay={idx === safePhotoIndex}
-                          muted
-                          loop
-                          playsInline
+                          active={idx === safePhotoIndex}
                           className="rlb-main-video"
+                          title={`${featuredProduct?.title || activeLook.title} product video`}
                         />
                       ) : (
                         <button

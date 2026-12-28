@@ -5,6 +5,7 @@ import { getDiscountPercent } from '../lib/inventorySummary';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
+import { ProductVideoPlayer } from './ProductVideoPlayer';
 import { ProductDetailSkeleton } from './PageSkeleton';
 import './ProductDetailPage.css';
 
@@ -267,15 +268,12 @@ export function ProductDetailPage({ productId }) {
                       className="pdp-carousel-slide"
                     >
                       {slide.type === 'video' ? (
-                        <video
+                        <ProductVideoPlayer
                           src={slide.url}
                           poster={product.image || undefined}
-                          controls
-                          autoPlay={idx === safeImageIndex}
-                          muted
-                          loop
-                          playsInline
+                          active={idx === safeImageIndex}
                           className="pdp-video"
+                          title={`${product.title} product video`}
                         />
                       ) : (
                         <img
