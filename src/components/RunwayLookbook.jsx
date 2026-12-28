@@ -20,6 +20,7 @@ import {
   extractBrandOptions,
   extractCategoryOptions,
   filterCatalogProducts,
+  getDefaultVariant,
   getProductById,
   resolveCategoryNameBySlug,
   slugifyCategory,
@@ -346,6 +347,25 @@ export function RunwayLookbook({
   const featuredProduct = activeLook
     ? productLookup.get(activeLook.productIds[0]) || getProductById(activeLook.productIds[0])
     : null;
+  const [stageSelectedVariantId, setStageSelectedVariantId] = useState('');
+  const defaultStageVariant = getDefaultVariant(featuredProduct);
+  const activeStageVariantId =
+    (featuredProduct?.variants?.some((v) => v.id === stageSelectedVariantId)
+      ? stageSelectedVariantId
+      : '') ||
+    defaultStageVariant?.id ||
+    '';
+  const stageCartEntry = useMemo(
+    () =>
+      featuredProduct
+        ? items.find(
+            (entry) =>
+              entry.productId === featuredProduct.id &&
+              (!activeStageVariantId || entry.variantId === activeStageVariantId)
+          ) || null
+        : null,
+    [items, featuredProduct, activeStageVariantId]
+  );
 
   const activeImages = useMemo(
     () => getProductImages(featuredProduct, activeLook?.modelImage),
@@ -444,7 +464,7 @@ export function RunwayLookbook({
 
   const handleStageAddToCart = () => {
     if (!featuredProduct) return;
-    const res = addToCart(featuredProduct.id);
+    const res = addToCart(featuredProduct.id, activeStageVariantId);
     if (!res.ok) {
       setCartError(res.error || 'Could not add product.');
       const errTimer = window.setTimeout(() => setCartError(null), 2200);
@@ -477,7 +497,7 @@ export function RunwayLookbook({
 
   const handleStageDecrement = () => {
     if (!featuredProduct) return;
-    const entry = cartEntryByProductId.get(featuredProduct.id);
+    const entry = stageCartEntry;
     if (!entry) return;
     if (entry.quantity <= 1) {
       removeFromCart(entry.productId, entry.variantId);
@@ -487,8 +507,8 @@ export function RunwayLookbook({
   };
 
   const handleBuyNow = () => {
-    if (featuredProduct && !cartEntryByProductId.has(featuredProduct.id)) {
-      addToCart(featuredProduct.id);
+    if (featuredProduct && !stageCartEntry) {
+      addToCart(featuredProduct.id, activeStageVariantId);
     }
     navigate('/checkout');
   };
@@ -1027,6 +1047,30 @@ export function RunwayLookbook({
                 </ul>
               )}
 
+              {featuredProduct.variants?.length > 1 && (
+                <div className="rlb-detail-sizes">
+                  <span className="rlb-detail-size-label">
+                    {featuredProduct.isShoe ? 'Select Size (EU / UK)' : 'Select Option'}
+                  </span>
+                  <div className="rlb-detail-size-list" role="radiogroup" aria-label="Shoe size">
+                    {featuredProduct.variants.map((variant) => (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={activeStageVariantId === variant.id}
+                        className={`rlb-size-btn ${
+                          activeStageVariantId === variant.id ? 'is-selected' : ''
+                        }`}
+                        onClick={() => setStageSelectedVariantId(variant.id)}
+                      >
+                        {variant.size || variant.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="rlb-stage-actions">
                 <button
                   type="button"
@@ -1037,7 +1081,7 @@ export function RunwayLookbook({
                   <span>Buy now</span>
                 </button>
 
-                {cartEntryByProductId.get(featuredProduct.id)?.quantity > 0 ? (
+                {stageCartEntry?.quantity > 0 ? (
                   <div
                     className="rlb-stage-qty"
                     role="group"
@@ -1047,20 +1091,20 @@ export function RunwayLookbook({
                       type="button"
                       className="rlb-stage-qty-btn"
                       aria-label={
-                        cartEntryByProductId.get(featuredProduct.id).quantity <= 1
+                        stageCartEntry.quantity <= 1
                           ? `Remove ${featuredProduct.title} from bag`
                           : `Decrease ${featuredProduct.title} quantity`
                       }
                       onClick={handleStageDecrement}
                     >
-                      {cartEntryByProductId.get(featuredProduct.id).quantity <= 1 ? (
+                      {stageCartEntry.quantity <= 1 ? (
                         <Trash2 size={15} strokeWidth={1.6} />
                       ) : (
                         <Minus size={15} strokeWidth={1.8} />
                       )}
                     </button>
                     <span className="rlb-stage-qty-value" aria-live="polite">
-                      {cartEntryByProductId.get(featuredProduct.id).quantity}
+                      {stageCartEntry.quantity}
                     </span>
                     <button
                       type="button"

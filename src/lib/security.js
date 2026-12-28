@@ -799,7 +799,12 @@ export function buildOrdersCsv(orders = []) {
       .filter(Boolean)
       .join(', ');
     const itemsText = (order.order_items || [])
-      .map((li) => `${li.product_name_snapshot || li.sku_snapshot} x${li.quantity}`)
+      .map(
+        (li) =>
+          `${li.product_name_snapshot || li.sku_snapshot}${
+            li.variant_label_snapshot ? ` (${li.variant_label_snapshot})` : ''
+          } x${li.quantity}`
+      )
       .join(' | ');
 
     return [

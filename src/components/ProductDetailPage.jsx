@@ -34,7 +34,10 @@ export function ProductDetailPage({ productId }) {
   const [descExpanded, setDescExpanded] = useState(false);
   const trackedSlidesRef = useRef(new Set());
 
-  const activeVariantId = selectedVariantId || defaultVariant?.id || '';
+  const activeVariantId =
+    (product?.variants?.some((v) => v.id === selectedVariantId) ? selectedVariantId : '') ||
+    defaultVariant?.id ||
+    '';
   const cartEntry = useMemo(
     () =>
       product
@@ -209,7 +212,7 @@ export function ProductDetailPage({ productId }) {
   }
 
   const handleAdd = () => {
-    const res = addToCart(product.id, selectedVariantId);
+    const res = addToCart(product.id, activeVariantId);
     if (res.ok) {
       setAdded(true);
       window.setTimeout(() => setAdded(false), 1500);
@@ -218,7 +221,7 @@ export function ProductDetailPage({ productId }) {
 
   const handleBuyNow = () => {
     if (!cartEntry) {
-      const res = addToCart(product.id, selectedVariantId);
+      const res = addToCart(product.id, activeVariantId);
       if (!res.ok) return;
     }
     navigate('/checkout');
@@ -395,16 +398,20 @@ export function ProductDetailPage({ productId }) {
 
             {product.variants?.length > 0 && (
               <div className="pdp-variants">
-                <span className="pdp-label">Edition / Details</span>
-                <div className="pdp-variant-list">
+                <span className="pdp-label">
+                  {product.isShoe ? 'Select Size (EU / UK)' : 'Edition / Details'}
+                </span>
+                <div className="pdp-variant-list" role="radiogroup" aria-label={product.isShoe ? 'Shoe size' : 'Edition'}>
                   {product.variants.map((variant) => (
                     <button
                       key={variant.id}
                       type="button"
-                      className={`pdp-variant-btn ${selectedVariantId === variant.id ? 'is-selected' : ''}`}
+                      role="radio"
+                      aria-checked={activeVariantId === variant.id}
+                      className={`pdp-variant-btn ${activeVariantId === variant.id ? 'is-selected' : ''}`}
                       onClick={() => setSelectedVariantId(variant.id)}
                     >
-                      {variant.label}
+                      {variant.size || variant.label}
                     </button>
                   ))}
                 </div>

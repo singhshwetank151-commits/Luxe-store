@@ -137,6 +137,48 @@ function ScopedCartProvider({ storageKey, children }) {
     );
   }, []);
 
+  const updateVariant = useCallback((productId, oldVariantId, newVariantId) => {
+    if (!productId || !newVariantId || oldVariantId === newVariantId) return;
+    const product = getProductById(productId);
+    const nextVariant = product?.variants?.find(
+      (v) => v.id === newVariantId && v.available !== false
+    );
+    if (!product || !nextVariant) return;
+
+    hasMutatedCartRef.current = true;
+    setItems((prev) => {
+      const targetIdx = prev.findIndex(
+        (entry) => entry.productId === product.id && entry.variantId === oldVariantId
+      );
+      if (targetIdx === -1) return prev;
+      const existingNewIdx = prev.findIndex(
+        (entry) => entry.productId === product.id && entry.variantId === nextVariant.id
+      );
+
+      if (existingNewIdx >= 0 && existingNewIdx !== targetIdx) {
+        const mergedQty = Math.min(
+          MAX_ITEM_QUANTITY,
+          prev[existingNewIdx].quantity + prev[targetIdx].quantity
+        );
+        return prev
+          .map((entry, idx) =>
+            idx === existingNewIdx ? { ...entry, quantity: mergedQty } : entry
+          )
+          .filter((_, idx) => idx !== targetIdx);
+      }
+
+      return prev.map((entry, idx) =>
+        idx === targetIdx
+          ? {
+              ...entry,
+              variantId: nextVariant.id,
+              variantLabel: nextVariant.label,
+            }
+          : entry
+      );
+    });
+  }, []);
+
   const clearCart = useCallback(() => {
     hasMutatedCartRef.current = true;
     setItems([]);
@@ -211,6 +253,7 @@ function ScopedCartProvider({ storageKey, children }) {
       closeCart,
       addToCart,
       updateQuantity,
+      updateVariant,
       removeFromCart,
       clearCart,
     }),
@@ -225,6 +268,7 @@ function ScopedCartProvider({ storageKey, children }) {
       closeCart,
       addToCart,
       updateQuantity,
+      updateVariant,
       removeFromCart,
       clearCart,
     ]

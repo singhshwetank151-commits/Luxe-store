@@ -278,6 +278,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
           p_items: items.map((item) => ({
             product_id: item.productId,
             quantity: item.quantity,
+            variant_label: item.variantLabel || null,
           })),
           p_delivery_address: {
             full_name: validation.customer.fullName,

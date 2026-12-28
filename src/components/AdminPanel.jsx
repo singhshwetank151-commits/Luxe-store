@@ -116,7 +116,10 @@ function formatShippingLabel(order) {
     .filter(Boolean)
     .join(', ');
   const itemsLines = (order.order_items || []).map(
-    (li) => `- ${li.product_name_snapshot || li.sku_snapshot} x${li.quantity}`
+    (li) =>
+      `- ${li.product_name_snapshot || li.sku_snapshot}${
+        li.variant_label_snapshot ? ` [${li.variant_label_snapshot}]` : ''
+      } x${li.quantity}`
   );
   return [
     `Order: ${order.order_number} (${formatInr(order.final_amount)})`,
@@ -516,7 +519,7 @@ export function AdminPanel() {
             supabase
               .from('orders')
               .select(
-                'id, order_number, user_id, customer_snapshot, delivery_address_snapshot, final_amount, currency, payment_method, payment_status, delivery_status, payment_reference, tracking_number, courier_partner, tracking_url, created_at, order_items(id, product_name_snapshot, sku_snapshot, quantity, total_price)'
+                'id, order_number, user_id, customer_snapshot, delivery_address_snapshot, final_amount, currency, payment_method, payment_status, delivery_status, payment_reference, tracking_number, courier_partner, tracking_url, created_at, order_items(id, product_name_snapshot, sku_snapshot, variant_label_snapshot, quantity, total_price)'
               )
               .order('created_at', { ascending: false })
               .limit(60),
@@ -1546,7 +1549,8 @@ export function AdminPanel() {
                             <ul>
                               {(order.order_items || []).map((li) => (
                                 <li key={li.id}>
-                                  {li.product_name_snapshot} ({li.sku_snapshot}) × {li.quantity} —{' '}
+                                  {li.product_name_snapshot}
+                                  {li.variant_label_snapshot ? ` — ${li.variant_label_snapshot}` : ''} ({li.sku_snapshot}) × {li.quantity} —{' '}
                                   {formatInr(li.total_price)}
                                 </li>
                               ))}

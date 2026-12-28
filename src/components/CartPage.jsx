@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, Minus, Plus, Trash2, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useAuth, useCart, useRouter } from '../context/storeHooks';
+import { getProductById } from '../data/catalog';
 import { formatInr } from '../lib/currency';
 import {
   MAX_ITEM_QUANTITY,
@@ -10,7 +11,7 @@ import {
 import './CartPage.css';
 
 function ScopedCartPage({ initialMode, user, isAuthenticated }) {
-  const { items, cartCount, subtotal, updateQuantity, removeFromCart, clearCart } = useCart();
+  const { items, cartCount, subtotal, updateQuantity, updateVariant, removeFromCart, clearCart } = useCart();
   const { navigate } = useRouter();
 
   const isCheckout = initialMode === 'checkout';
@@ -206,7 +207,10 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                     </form>
                   ) : (
                     <ul className="cp-item-list">
-                      {items.map((item) => (
+                      {items.map((item) => {
+                        const catalogProd = getProductById(item.productId);
+                        const hasMultipleSizes = (catalogProd?.variants?.length || 0) > 1;
+                        return (
                         <li key={`${item.productId}-${item.variantId}`} className="cp-item-row">
                           <div
                             className="cp-item-thumb"
@@ -223,7 +227,27 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                             >
                               {item.title}
                             </button>
-                            <p className="cp-item-variant">{item.variantLabel}</p>
+                            {hasMultipleSizes ? (
+                              <label className="cp-item-size-wrap">
+                                <span className="cp-item-size-label">Size:</span>
+                                <select
+                                  className="cp-item-size-select"
+                                  aria-label={`Select size for ${item.title}`}
+                                  value={item.variantId}
+                                  onChange={(e) =>
+                                    updateVariant(item.productId, item.variantId, e.target.value)
+                                  }
+                                >
+                                  {catalogProd.variants.map((v) => (
+                                    <option key={v.id} value={v.id}>
+                                      {v.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            ) : (
+                              <p className="cp-item-variant">{item.variantLabel}</p>
+                            )}
                             <p className="cp-item-unit">{formatInr(item.price)} each</p>
                           </div>
 
@@ -261,7 +285,8 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                             </button>
                           </div>
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                 </section>

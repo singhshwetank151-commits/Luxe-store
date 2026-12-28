@@ -4,6 +4,22 @@ import { matchesProductSearch } from '../lib/search.js';
 
 export const STORE_WARRANTY_COPY = '2-year mechanical warranty';
 export const FALLBACK_WATCH_IMAGE = withBase('/products/watch-silver-skeleton.png');
+export const SHOE_SIZE_OPTIONS = ['40/6', '41/7', '42/8', '43/9', '44/10'];
+
+export function isShoeProduct(productOrRow) {
+  if (!productOrRow || typeof productOrRow !== 'object') return false;
+  const slug = String(
+    productOrRow.categorySlug || productOrRow.categories?.slug || ''
+  )
+    .trim()
+    .toLowerCase();
+  const name = String(
+    productOrRow.category || productOrRow.categories?.name || ''
+  )
+    .trim()
+    .toLowerCase();
+  return slug === 'shoes' || name === 'shoes';
+}
 
 export function normalizeCatalogCopy(text) {
   return String(text || '')
@@ -132,6 +148,24 @@ export function mapSupabaseProduct(row) {
       : null;
   const cleanTitle = normalizeCatalogCopy(row.name || 'Untitled Product');
   const cleanBrand = normalizeCatalogCopy(row.brand || 'Luxe Store');
+  const shoeItem = isShoeProduct({
+    category: categoryName,
+    categorySlug: row.categories?.slug || '',
+  });
+  const variants = shoeItem
+    ? SHOE_SIZE_OPTIONS.map((size) => ({
+        id: `${sku}::size-${size}`,
+        label: `Size ${size}`,
+        size,
+        available: isAvailable,
+      }))
+    : [
+        {
+          id: sku,
+          label: buildCleanEditionLabel(row.short_description, 'Standard Edition'),
+          available: isAvailable,
+        },
+      ];
 
   return {
     id: String(row.id),
@@ -144,6 +178,7 @@ export function mapSupabaseProduct(row) {
     category: categoryName,
     categoryId: row.category_id || null,
     categorySlug: String(row.categories?.slug || '').trim() || slugifyCategory(categoryName),
+    isShoe: shoeItem,
     price,
     originalPrice,
     formattedPrice: formatInr(price),
@@ -162,13 +197,7 @@ export function mapSupabaseProduct(row) {
       specs.length > 0
         ? specs
         : ['Luxe Store Curated', 'Quality Inspected', 'Free Shipping'],
-    variants: [
-      {
-        id: sku,
-        label: buildCleanEditionLabel(row.short_description, 'Standard Edition'),
-        available: isAvailable,
-      },
-    ],
+    variants,
     stockQuantity,
     stockStatus,
     status: row.status || 'active',
