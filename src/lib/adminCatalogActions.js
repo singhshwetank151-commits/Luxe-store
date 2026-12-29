@@ -9,6 +9,7 @@ import {
   sanitizePlainText,
   slugifyProductName,
   validateCategoryInput,
+  validateCategoryOptionsInput,
   validateProductInput,
   withNetworkGuard,
 } from './security';
@@ -437,7 +438,7 @@ export async function createAdminCategory(input, existingCategories = []) {
     supabase
       .from('categories')
       .insert(validated.data)
-      .select('id, name, slug, description, display_order, is_active')
+      .select('id, name, slug, description, display_order, is_active, variant_label, variant_options')
       .single(),
     15000
   );
@@ -446,6 +447,39 @@ export async function createAdminCategory(input, existingCategories = []) {
     return {
       ok: false,
       error: error?.message || 'Could not create category.',
+    };
+  }
+
+  return { ok: true, category: data };
+}
+
+export async function updateAdminCategoryOptions(
+  categoryId,
+  { variantLabel = '', variantOptions = [] } = {}
+) {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+  const cleanId = sanitizePlainText(categoryId, 64);
+  if (!cleanId) {
+    return { ok: false, error: 'Category ID is required.' };
+  }
+  const validated = validateCategoryOptionsInput({ variantLabel, variantOptions });
+
+  const { data, error } = await withNetworkGuard(
+    supabase
+      .from('categories')
+      .update(validated.data)
+      .eq('id', cleanId)
+      .select('id, name, slug, description, display_order, is_active, variant_label, variant_options')
+      .single(),
+    15000
+  );
+
+  if (error || !data?.id) {
+    return {
+      ok: false,
+      error: error?.message || 'Could not update category selection options.',
     };
   }
 
@@ -466,7 +500,7 @@ export async function toggleAdminCategoryActive(categoryId, nextActive) {
       .from('categories')
       .update({ is_active: Boolean(nextActive) })
       .eq('id', cleanId)
-      .select('id, name, slug, description, display_order, is_active')
+      .select('id, name, slug, description, display_order, is_active, variant_label, variant_options')
       .single(),
     15000
   );

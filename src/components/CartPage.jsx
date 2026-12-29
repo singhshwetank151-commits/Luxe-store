@@ -229,10 +229,12 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                             </button>
                             {hasMultipleSizes ? (
                               <label className="cp-item-size-wrap">
-                                <span className="cp-item-size-label">Size:</span>
+                                <span className="cp-item-size-label">
+                                  {/size/i.test(catalogProd?.variantLabel || 'Size') ? 'Size:' : 'Option:'}
+                                </span>
                                 <select
                                   className="cp-item-size-select"
-                                  aria-label={`Select size for ${item.title}`}
+                                  aria-label={`Select option for ${item.title}`}
                                   value={item.variantId}
                                   onChange={(e) =>
                                     updateVariant(item.productId, item.variantId, e.target.value)

@@ -1050,9 +1050,14 @@ export function RunwayLookbook({
               {featuredProduct.variants?.length > 1 && (
                 <div className="rlb-detail-sizes">
                   <span className="rlb-detail-size-label">
-                    {featuredProduct.isShoe ? 'Select Size (EU / UK)' : 'Select Option'}
+                    {featuredProduct.variantLabel ||
+                      (featuredProduct.isShoe ? 'Select Size (EU / UK)' : 'Select Option')}
                   </span>
-                  <div className="rlb-detail-size-list" role="radiogroup" aria-label="Shoe size">
+                  <div
+                    className="rlb-detail-size-list"
+                    role="radiogroup"
+                    aria-label={featuredProduct.variantLabel || 'Product options'}
+                  >
                     {featuredProduct.variants.map((variant) => (
                       <button
                         key={variant.id}
@@ -1064,7 +1069,7 @@ export function RunwayLookbook({
                         }`}
                         onClick={() => setStageSelectedVariantId(variant.id)}
                       >
-                        {variant.size || variant.label}
+                        {variant.optionValue || variant.size || variant.label}
                       </button>
                     ))}
                   </div>

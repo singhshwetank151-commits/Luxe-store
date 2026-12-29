@@ -1,14 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CLOTHING_SIZE_OPTIONS,
   SHOE_SIZE_OPTIONS,
+  isClothingProduct,
   isShoeProduct,
   mapSupabaseProduct,
 } from '../src/data/catalog.js';
 import {
   buildOrdersCsv,
   calculateAuthoritativeCartTotals,
+  parseVariantOptionsInput,
   sanitizeCartItems,
+  validateCategoryInput,
+  validateCategoryOptionsInput,
 } from '../src/lib/security.js';
 
 const SHOE_ROW = {
@@ -75,8 +80,8 @@ test('Shoe sizes: cart preserves distinct selected sizes and orders CSV includes
   const lookup = (id) => (id === shoe.id ? shoe : null);
 
   const rawCart = [
-    { productId: shoe.id, variantId: `${shoe.sku}::size-42/8`, quantity: 1, price: 2999 },
-    { productId: shoe.id, variantId: `${shoe.sku}::size-44/10`, quantity: 2, price: 2999 },
+    { productId: shoe.id, variantId: `${shoe.sku}::opt-42-8`, quantity: 1, price: 2999 },
+    { productId: shoe.id, variantId: `${shoe.sku}::opt-44-10`, quantity: 2, price: 2999 },
   ];
 
   const clean = sanitizeCartItems(rawCart, lookup);
@@ -108,4 +113,85 @@ test('Shoe sizes: cart preserves distinct selected sizes and orders CSV includes
     },
   ]);
   assert.match(csv, /Nike Air Force 1 Mid '07 White \(Size 42\/8\) x1/);
+});
+
+test('Clothing & custom category options: provides S-XXL for Clothing and respects DB category variant_options', () => {
+  assert.deepEqual(CLOTHING_SIZE_OPTIONS, ['S', 'M', 'L', 'XL', 'XXL']);
+
+  const clothingRow = {
+    id: 'cloth-001',
+    name: 'Ralph Lauren Polo Jacket',
+    slug: 'ralph-lauren-polo-jacket',
+    sku: 'LS-RLPOLO-301',
+    category_id: 'cat-clothing',
+    brand: 'Ralph Lauren',
+    short_description: 'Tailored cotton zip jacket',
+    selling_price: 2499,
+    main_image_url: 'https://example.com/jacket.jpg',
+    status: 'active',
+    categories: {
+      id: 'cat-clothing',
+      name: 'Clothing',
+      slug: 'clothing',
+      variant_label: 'Select Size',
+      variant_options: ['S', 'M', 'L', 'XL', 'XXL'],
+    },
+    inventory: { available_quantity: 5, stock_status: 'in_stock' },
+    product_images: [],
+    product_specifications: [],
+  };
+
+  assert.equal(isClothingProduct(clothingRow), true);
+  const cloth = mapSupabaseProduct(clothingRow);
+  assert.equal(cloth.variantLabel, 'Select Size');
+  assert.deepEqual(
+    cloth.variants.map((v) => v.size),
+    ['S', 'M', 'L', 'XL', 'XXL']
+  );
+  assert.deepEqual(
+    cloth.variants.map((v) => v.label),
+    ['Size S', 'Size M', 'Size L', 'Size XL', 'Size XXL']
+  );
+
+  // Upcoming custom category with non-size options (e.g. Ring Size or Capacity)
+  const customRow = {
+    ...clothingRow,
+    id: 'ring-001',
+    name: 'Signet Ring',
+    sku: 'LS-RING-100',
+    categories: {
+      id: 'cat-rings',
+      name: 'Rings',
+      slug: 'rings',
+      variant_label: 'Ring Finish',
+      variant_options: ['18K Gold', 'Sterling Silver', 'Rose Gold'],
+    },
+  };
+  const custom = mapSupabaseProduct(customRow);
+  assert.equal(custom.variantLabel, 'Ring Finish');
+  assert.deepEqual(
+    custom.variants.map((v) => v.label),
+    ['18K Gold', 'Sterling Silver', 'Rose Gold']
+  );
+
+  // Category option validation & deduplication
+  assert.deepEqual(parseVariantOptionsInput('S, M, s, L, XL, XXL'), ['S', 'M', 'L', 'XL', 'XXL']);
+  const optVal = validateCategoryOptionsInput({
+    variantLabel: 'Select Size <script>',
+    variantOptions: '40/6, 41/7, 42/8',
+  });
+  assert.equal(optVal.data.variant_label, 'Select Size script');
+  assert.deepEqual(optVal.data.variant_options, ['40/6', '41/7', '42/8']);
+
+  const newCat = validateCategoryInput(
+    {
+      name: 'Rings',
+      variantLabel: 'Ring Size',
+      variantOptions: '7, 8, 9, 10',
+    },
+    []
+  );
+  assert.equal(newCat.ok, true);
+  assert.equal(newCat.data.variant_label, 'Ring Size');
+  assert.deepEqual(newCat.data.variant_options, ['7', '8', '9', '10']);
 });

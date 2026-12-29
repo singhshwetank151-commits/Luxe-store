@@ -399,9 +399,13 @@ export function ProductDetailPage({ productId }) {
             {product.variants?.length > 0 && (
               <div className="pdp-variants">
                 <span className="pdp-label">
-                  {product.isShoe ? 'Select Size (EU / UK)' : 'Edition / Details'}
+                  {product.variantLabel || (product.isShoe ? 'Select Size (EU / UK)' : 'Edition / Details')}
                 </span>
-                <div className="pdp-variant-list" role="radiogroup" aria-label={product.isShoe ? 'Shoe size' : 'Edition'}>
+                <div
+                  className="pdp-variant-list"
+                  role="radiogroup"
+                  aria-label={product.variantLabel || 'Product options'}
+                >
                   {product.variants.map((variant) => (
                     <button
                       key={variant.id}
@@ -411,7 +415,7 @@ export function ProductDetailPage({ productId }) {
                       className={`pdp-variant-btn ${activeVariantId === variant.id ? 'is-selected' : ''}`}
                       onClick={() => setSelectedVariantId(variant.id)}
                     >
-                      {variant.size || variant.label}
+                      {variant.optionValue || variant.size || variant.label}
                     </button>
                   ))}
                 </div>

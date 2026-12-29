@@ -1,12 +1,23 @@
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, FolderPlus, Layers, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, FolderPlus, Layers, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   createAdminCategory,
   deleteAdminCategory,
   toggleAdminCategoryActive,
+  updateAdminCategoryOptions,
 } from '../../lib/adminCatalogActions';
-import { slugifyProductName } from '../../lib/security';
+import { parseVariantOptionsInput, slugifyProductName } from '../../lib/security';
 import './AdminCategoryManager.css';
+
+const OPTION_PRESETS = [
+  { label: 'Clothes (S–XXL)', title: 'Select Size', options: 'S, M, L, XL, XXL' },
+  { label: 'Shoes (40/6–44/10)', title: 'Select Size (EU / UK)', options: '40/6, 41/7, 42/8, 43/9, 44/10' },
+];
+
+function formatOptionsCsv(rawOptions) {
+  if (!Array.isArray(rawOptions)) return '';
+  return rawOptions.map((o) => String(o || '').trim()).filter(Boolean).join(', ');
+}
 
 export function AdminCategoryManager({
   categories = [],
@@ -20,10 +31,15 @@ export function AdminCategoryManager({
   const [slug, setSlug] = useState('');
   const [displayOrder, setDisplayOrder] = useState('');
   const [description, setDescription] = useState('');
+  const [variantLabel, setVariantLabel] = useState('');
+  const [variantOptionsText, setVariantOptionsText] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [creating, setCreating] = useState(false);
   const [busyCategoryId, setBusyCategoryId] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [editingOptionsId, setEditingOptionsId] = useState('');
+  const [editOptionLabel, setEditOptionLabel] = useState('');
+  const [editOptionsText, setEditOptionsText] = useState('');
 
   const productCounts = useMemo(() => {
     const map = new Map();
@@ -65,6 +81,8 @@ export function AdminCategoryManager({
           displayOrder,
           description,
           isActive,
+          variantLabel,
+          variantOptions: variantOptionsText,
         },
         categories
       );
@@ -76,6 +94,8 @@ export function AdminCategoryManager({
       setSlug('');
       setDisplayOrder('');
       setDescription('');
+      setVariantLabel('');
+      setVariantOptionsText('');
       setIsActive(true);
       setFeedback?.({
         type: 'success',
@@ -120,6 +140,49 @@ export function AdminCategoryManager({
       setFeedback?.({
         type: 'success',
         text: `Deleted category "${cat.name}". Assigned items were uncategorized.`,
+      });
+      await onCatalogUpdated?.();
+    } finally {
+      setBusyCategoryId('');
+    }
+  };
+
+  const handleOpenOptionsEditor = (cat) => {
+    setConfirmDeleteId('');
+    if (editingOptionsId === cat.id) {
+      setEditingOptionsId('');
+      return;
+    }
+    setEditingOptionsId(cat.id);
+    setEditOptionLabel(cat.variant_label || '');
+    setEditOptionsText(formatOptionsCsv(cat.variant_options));
+  };
+
+  const handleSaveCategoryOptions = async (cat) => {
+    if (!cat?.id || busyCategoryId) return;
+    setBusyCategoryId(cat.id);
+    try {
+      const res = await updateAdminCategoryOptions(cat.id, {
+        variantLabel: editOptionLabel,
+        variantOptions: editOptionsText,
+      });
+      if (!res.ok) {
+        setFeedback?.({
+          type: 'error',
+          text: res.error || 'Could not save category selection options.',
+        });
+        return;
+      }
+      const savedCount = Array.isArray(res.category?.variant_options)
+        ? res.category.variant_options.length
+        : 0;
+      setEditingOptionsId('');
+      setFeedback?.({
+        type: 'success',
+        text:
+          savedCount > 0
+            ? `Updated "${cat.name}" selection options (${res.category.variant_options.join(', ')}).`
+            : `Cleared selection options for "${cat.name}".`,
       });
       await onCatalogUpdated?.();
     } finally {
@@ -205,6 +268,57 @@ export function AdminCategoryManager({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </label>
+
+            <label className="adm-field">
+              <span>Selection label (optional)</span>
+              <input
+                type="text"
+                maxLength={48}
+                placeholder="e.g. Select Size, Select Color"
+                value={variantLabel}
+                onChange={(e) => setVariantLabel(e.target.value)}
+              />
+            </label>
+
+            <label className="adm-field">
+              <span>Selection options (comma-separated)</span>
+              <input
+                type="text"
+                maxLength={240}
+                placeholder="e.g. S, M, L, XL, XXL"
+                value={variantOptionsText}
+                onChange={(e) => setVariantOptionsText(e.target.value)}
+              />
+            </label>
+
+            <div className="adm-cat-preset-row adm-cat-field-wide">
+              <span className="adm-cat-preset-label">Presets:</span>
+              {OPTION_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="adm-cat-preset-btn"
+                  onClick={() => {
+                    setVariantLabel(preset.title);
+                    setVariantOptionsText(preset.options);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+              {(variantLabel || variantOptionsText) && (
+                <button
+                  type="button"
+                  className="adm-cat-preset-btn"
+                  onClick={() => {
+                    setVariantLabel('');
+                    setVariantOptionsText('');
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
 
           <label className="adm-cat-checkbox">
@@ -235,8 +349,10 @@ export function AdminCategoryManager({
                 const count = productCounts.get(cat.id) || 0;
                 const webhook = webhookByCatId instanceof Map ? webhookByCatId.get(cat.id) : null;
                 const isConfirming = confirmDeleteId === cat.id;
+                const isEditingOptions = editingOptionsId === cat.id;
                 const isBusy = busyCategoryId === cat.id;
                 const active = cat.is_active !== false;
+                const configuredOptions = parseVariantOptionsInput(cat.variant_options);
 
                 return (
                   <li
@@ -256,6 +372,11 @@ export function AdminCategoryManager({
                         <span className="adm-pill">
                           {count} {count === 1 ? 'product' : 'products'}
                         </span>
+                        {configuredOptions.length > 0 && (
+                          <span className="adm-pill">
+                            {cat.variant_label || 'Options'}: {configuredOptions.join(' · ')}
+                          </span>
+                        )}
                         {webhook?.is_enabled && webhook?.webhook_url && (
                           <span className="adm-pill">Discord linked</span>
                         )}
@@ -263,9 +384,93 @@ export function AdminCategoryManager({
                       {cat.description && (
                         <p className="adm-cat-row-desc">{cat.description}</p>
                       )}
+
+                      {isEditingOptions && (
+                        <div className="adm-cat-options-editor">
+                          <div className="adm-cat-options-grid">
+                            <label className="adm-field">
+                              <span>Selection label</span>
+                              <input
+                                type="text"
+                                maxLength={48}
+                                placeholder="e.g. Select Size"
+                                value={editOptionLabel}
+                                onChange={(e) => setEditOptionLabel(e.target.value)}
+                              />
+                            </label>
+                            <label className="adm-field">
+                              <span>Options (comma-separated, blank = none)</span>
+                              <input
+                                type="text"
+                                maxLength={240}
+                                placeholder="S, M, L, XL, XXL"
+                                value={editOptionsText}
+                                onChange={(e) => setEditOptionsText(e.target.value)}
+                              />
+                            </label>
+                          </div>
+
+                          <div className="adm-cat-preset-row">
+                            <span className="adm-cat-preset-label">Presets:</span>
+                            {OPTION_PRESETS.map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                className="adm-cat-preset-btn"
+                                onClick={() => {
+                                  setEditOptionLabel(preset.title);
+                                  setEditOptionsText(preset.options);
+                                }}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              className="adm-cat-preset-btn"
+                              onClick={() => {
+                                setEditOptionLabel('');
+                                setEditOptionsText('');
+                              }}
+                            >
+                              Clear
+                            </button>
+                          </div>
+
+                          <div className="adm-cat-confirm-btns">
+                            <button
+                              type="button"
+                              className="adm-primary-btn adm-cat-btn-sm"
+                              disabled={isBusy}
+                              onClick={() => handleSaveCategoryOptions(cat)}
+                            >
+                              {isBusy ? 'Saving...' : 'Save options'}
+                            </button>
+                            <button
+                              type="button"
+                              className="adm-secondary-btn adm-cat-btn-sm"
+                              disabled={isBusy}
+                              onClick={() => setEditingOptionsId('')}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="adm-cat-row-actions">
+                      <button
+                        type="button"
+                        className="adm-secondary-btn adm-cat-btn-sm"
+                        disabled={isBusy}
+                        onClick={() => handleOpenOptionsEditor(cat)}
+                        aria-label={`Adjust selection options for ${cat.name}`}
+                      >
+                        <SlidersHorizontal size={14} strokeWidth={1.6} />
+                        <span>{isEditingOptions ? 'Close options' : 'Options'}</span>
+                      </button>
+
                       <button
                         type="button"
                         className="adm-secondary-btn adm-cat-btn-sm"

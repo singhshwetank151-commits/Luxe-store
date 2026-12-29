@@ -914,8 +914,49 @@ export function validateDiscordWebhookInput({ categoryId, webhookUrl, isEnabled 
   };
 }
 
+export function parseVariantOptionsInput(rawInput) {
+  const list = Array.isArray(rawInput)
+    ? rawInput
+    : String(rawInput || '').split(/[\n,]+/);
+  const seen = new Set();
+  const options = [];
+  for (const raw of list) {
+    const clean = sanitizePlainText(raw, 40);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    options.push(clean);
+    if (options.length >= 24) break;
+  }
+  return options;
+}
+
+export function validateCategoryOptionsInput({
+  variantLabel = '',
+  variantOptions = [],
+} = {}) {
+  const cleanLabel = sanitizePlainText(variantLabel, 48);
+  const cleanOptions = parseVariantOptionsInput(variantOptions);
+  return {
+    ok: true,
+    data: {
+      variant_label: cleanLabel || null,
+      variant_options: cleanOptions,
+    },
+  };
+}
+
 export function validateCategoryInput(
-  { name, slug = '', description = '', displayOrder = '', isActive = true } = {},
+  {
+    name,
+    slug = '',
+    description = '',
+    displayOrder = '',
+    isActive = true,
+    variantLabel = '',
+    variantOptions = [],
+  } = {},
   existingCategories = []
 ) {
   const cleanName = sanitizePlainText(name, 50);
@@ -978,6 +1019,8 @@ export function validateCategoryInput(
     resolvedOrder = parsedOrder;
   }
 
+  const optionsValidated = validateCategoryOptionsInput({ variantLabel, variantOptions });
+
   return {
     ok: true,
     data: {
@@ -986,6 +1029,8 @@ export function validateCategoryInput(
       description: cleanDescription || null,
       display_order: resolvedOrder,
       is_active: Boolean(isActive),
+      variant_label: optionsValidated.data.variant_label,
+      variant_options: optionsValidated.data.variant_options,
     },
   };
 }

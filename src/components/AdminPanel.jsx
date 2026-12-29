@@ -539,7 +539,7 @@ export function AdminPanel() {
               .limit(1000),
             supabase
               .from('categories')
-              .select('id, name, slug, is_active')
+              .select('id, name, slug, description, display_order, is_active, variant_label, variant_options')
               .order('name', { ascending: true }),
             supabase
               .from('store_settings')

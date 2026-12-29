@@ -231,6 +231,50 @@
   color: rgba(255, 232, 235, 0.72);
 }
 
+.adm-cat-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.adm-cat-preset-label {
+  font-size: 0.75rem;
+  color: rgba(255, 230, 234, 0.7);
+}
+
+.adm-cat-preset-btn {
+  border: 1px solid rgba(255, 224, 178, 0.28);
+  background: rgba(255, 240, 220, 0.06);
+  color: #ffe8c7;
+  border-radius: 999px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.adm-cat-preset-btn:hover {
+  background: rgba(255, 240, 220, 0.14);
+  border-color: rgba(255, 224, 178, 0.52);
+}
+
+.adm-cat-options-editor {
+  margin-top: 0.55rem;
+  padding: 0.7rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 224, 178, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.adm-cat-options-grid {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.85fr) minmax(180px, 1.35fr);
+  gap: 0.55rem;
+}
+
 @media (max-width: 900px) {
   .adm-cat-manager-grid {
     grid-template-columns: 1fr;

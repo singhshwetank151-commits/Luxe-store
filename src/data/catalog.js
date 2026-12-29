@@ -5,6 +5,7 @@ import { matchesProductSearch } from '../lib/search.js';
 export const STORE_WARRANTY_COPY = '2-year mechanical warranty';
 export const FALLBACK_WATCH_IMAGE = withBase('/products/watch-silver-skeleton.png');
 export const SHOE_SIZE_OPTIONS = ['40/6', '41/7', '42/8', '43/9', '44/10'];
+export const CLOTHING_SIZE_OPTIONS = ['S', 'M', 'L', 'XL', 'XXL'];
 
 export function isShoeProduct(productOrRow) {
   if (!productOrRow || typeof productOrRow !== 'object') return false;
@@ -19,6 +20,58 @@ export function isShoeProduct(productOrRow) {
     .trim()
     .toLowerCase();
   return slug === 'shoes' || name === 'shoes';
+}
+
+export function isClothingProduct(productOrRow) {
+  if (!productOrRow || typeof productOrRow !== 'object') return false;
+  const slug = String(
+    productOrRow.categorySlug || productOrRow.categories?.slug || ''
+  )
+    .trim()
+    .toLowerCase();
+  const name = String(
+    productOrRow.category || productOrRow.categories?.name || ''
+  )
+    .trim()
+    .toLowerCase();
+  return slug === 'clothing' || name === 'clothing';
+}
+
+export function resolveCategoryVariantConfig(productOrRow) {
+  const cat = productOrRow?.categories || null;
+  const hasDbOptionsField = cat && Array.isArray(cat.variant_options);
+  const rawDbOptions = hasDbOptionsField
+    ? cat.variant_options.map((v) => String(v || '').trim()).filter(Boolean)
+    : null;
+  const dbLabel = String(cat?.variant_label || '').trim();
+
+  if (rawDbOptions && rawDbOptions.length > 0) {
+    return {
+      variantLabel: dbLabel || 'Select Size',
+      options: rawDbOptions,
+    };
+  }
+
+  // Only fall back when DB column was not supplied (e.g. legacy fixtures); empty [] explicitly disables options
+  if (!hasDbOptionsField) {
+    if (isShoeProduct(productOrRow)) {
+      return {
+        variantLabel: dbLabel || 'Select Size (EU / UK)',
+        options: SHOE_SIZE_OPTIONS,
+      };
+    }
+    if (isClothingProduct(productOrRow)) {
+      return {
+        variantLabel: dbLabel || 'Select Size',
+        options: CLOTHING_SIZE_OPTIONS,
+      };
+    }
+  }
+
+  return {
+    variantLabel: '',
+    options: [],
+  };
 }
 
 export function normalizeCatalogCopy(text) {
@@ -152,20 +205,38 @@ export function mapSupabaseProduct(row) {
     category: categoryName,
     categorySlug: row.categories?.slug || '',
   });
-  const variants = shoeItem
-    ? SHOE_SIZE_OPTIONS.map((size) => ({
-        id: `${sku}::size-${size}`,
-        label: `Size ${size}`,
-        size,
-        available: isAvailable,
-      }))
-    : [
-        {
-          id: sku,
-          label: buildCleanEditionLabel(row.short_description, 'Standard Edition'),
-          available: isAvailable,
-        },
-      ];
+  const clothingItem = isClothingProduct({
+    category: categoryName,
+    categorySlug: row.categories?.slug || '',
+  });
+  const { variantLabel, options: categoryOptions } = resolveCategoryVariantConfig({
+    category: categoryName,
+    categorySlug: row.categories?.slug || '',
+    categories: row.categories,
+  });
+  const prefixSize = /size/i.test(variantLabel);
+  const variants =
+    categoryOptions.length > 0
+      ? categoryOptions.map((opt) => {
+          const cleanOpt = String(opt).trim();
+          const optSlug = slugifyCategory(cleanOpt) || 'opt';
+          const formattedLabel =
+            prefixSize && !/^size\b/i.test(cleanOpt) ? `Size ${cleanOpt}` : cleanOpt;
+          return {
+            id: `${sku}::opt-${optSlug}`,
+            label: formattedLabel,
+            optionValue: cleanOpt,
+            size: cleanOpt,
+            available: isAvailable,
+          };
+        })
+      : [
+          {
+            id: sku,
+            label: buildCleanEditionLabel(row.short_description, 'Standard Edition'),
+            available: isAvailable,
+          },
+        ];
 
   return {
     id: String(row.id),
@@ -179,6 +250,8 @@ export function mapSupabaseProduct(row) {
     categoryId: row.category_id || null,
     categorySlug: String(row.categories?.slug || '').trim() || slugifyCategory(categoryName),
     isShoe: shoeItem,
+    isClothing: clothingItem,
+    variantLabel: variantLabel || 'Edition / Details',
     price,
     originalPrice,
     formattedPrice: formatInr(price),
