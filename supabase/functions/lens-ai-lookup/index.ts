@@ -8,6 +8,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://luxestore.rz.pe',
+  'https://singhshwetank151-commits.github.io',
   'https://youixtxcfluaskmylqmp.supabase.co',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -1053,9 +1054,19 @@ Deno.serve(async (req: Request) => {
     const action = sanitizeText(parsedBody.action || 'lookup', 32);
     const isGroupAction = action === 'group_items';
     const isColorAction = action === 'separate_colors';
-    const cooldownMs = isGroupAction || isColorAction ? ADMIN_GROUP_COOLDOWN_MS : ADMIN_COOLDOWN_MS;
+    const isColorBackfillAction = action === 'backfill_colors_batch';
+    const cooldownMs =
+      isGroupAction || isColorAction || isColorBackfillAction
+        ? ADMIN_GROUP_COOLDOWN_MS
+        : ADMIN_COOLDOWN_MS;
     const rateKey = `${
-      isGroupAction ? 'lens_group' : isColorAction ? 'lens_colors' : 'lens_lookup'
+      isGroupAction
+        ? 'lens_group'
+        : isColorBackfillAction
+        ? 'lens_color_backfill'
+        : isColorAction
+        ? 'lens_colors'
+        : 'lens_lookup'
     }:${userData.user.id}`;
 
     // Per-admin cooldown against excessive AI API billing
@@ -1080,6 +1091,157 @@ Deno.serve(async (req: Request) => {
       window_started_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
+
+    if (isColorBackfillAction) {
+      const rawIds = Array.isArray(parsedBody.productIds) ? parsedBody.productIds : [];
+      const productIds = Array.from(
+        new Set(
+          rawIds
+            .map((id) => sanitizeText(id, 64))
+            .filter((id) => /^[0-9a-f-]{32,36}$/i.test(id))
+        )
+      ).slice(0, 4);
+
+      if (productIds.length === 0) {
+        return jsonResponse(
+          { ok: false, error: 'Provide 1 to 4 valid product IDs to separate colors.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const { data: prodRows, error: prodErr } = await adminClient
+        .from('products')
+        .select('id, name, main_image_url, product_images(image_url, display_order, is_primary)')
+        .in('id', productIds);
+
+      if (prodErr) {
+        return jsonResponse({ ok: false, error: prodErr.message }, 500, corsHeaders);
+      }
+
+      const rowsById = new Map((prodRows || []).map((r: Record<string, unknown>) => [String(r.id), r]));
+      const results = await Promise.all(
+        productIds.map(async (prodId) => {
+          const row = rowsById.get(prodId) as
+            | {
+                id: string;
+                name?: string;
+                main_image_url?: string;
+                product_images?: Array<{ image_url?: string; display_order?: number; is_primary?: boolean }>;
+              }
+            | undefined;
+          if (!row) {
+            return { id: prodId, name: '', status: 'skipped', colorsCount: 0 };
+          }
+
+          const galleryRows = Array.isArray(row.product_images)
+            ? [...row.product_images].sort((a, b) => {
+                if (Boolean(b.is_primary) !== Boolean(a.is_primary)) {
+                  return b.is_primary ? 1 : -1;
+                }
+                return (a.display_order ?? 0) - (b.display_order ?? 0);
+              })
+            : [];
+          const urls: string[] = [];
+          const seen = new Set<string>();
+          for (const g of galleryRows) {
+            const u = String(g?.image_url || '').trim();
+            if (u && !seen.has(u) && isSafeExternalHttpsUrl(u)) {
+              seen.add(u);
+              urls.push(u);
+            }
+          }
+          const mainUrl = String(row.main_image_url || '').trim();
+          if (mainUrl && !seen.has(mainUrl) && isSafeExternalHttpsUrl(mainUrl)) {
+            urls.unshift(mainUrl);
+          }
+
+          if (urls.length < 2) {
+            return { id: prodId, name: row.name || '', status: 'skipped', colorsCount: 0 };
+          }
+
+          try {
+            const candidateUrls = urls.slice(0, MAX_GROUP_IMAGES);
+            const fetched = await Promise.all(candidateUrls.map((u) => fetchAndValidateImage(u)));
+            const validImages: Array<{ url: string; mimeType: string; base64: string; byteLength: number }> = [];
+            fetched.forEach((f, idx) => {
+              if (f.ok) {
+                validImages.push({
+                  url: candidateUrls[idx],
+                  mimeType: f.mimeType,
+                  base64: f.base64,
+                  byteLength: f.byteLength,
+                });
+              }
+            });
+
+            if (validImages.length < 2) {
+              return { id: prodId, name: row.name || '', status: 'skipped', colorsCount: 0 };
+            }
+
+            const totalBytes = validImages.reduce((sum, img) => sum + img.byteLength, 0);
+            if (totalBytes > MAX_GROUP_TOTAL_BYTES) {
+              return { id: prodId, name: row.name || '', status: 'skipped', colorsCount: 0 };
+            }
+
+            const colorRes = await separateColorsWithGemini(
+              geminiApiKey,
+              validImages.map((img) => ({ mimeType: img.mimeType, base64: img.base64 }))
+            );
+
+            const colors = colorRes.colors
+              .map((c) => {
+                const imgList = c.image_indices
+                  .map((idx) => validImages[idx]?.url)
+                  .filter(Boolean);
+                const heroUrl = validImages[c.primary_image_index]?.url || imgList[0] || '';
+                return {
+                  name: c.name,
+                  hex: c.hex,
+                  image_url: heroUrl,
+                  image_urls: imgList,
+                };
+              })
+              .filter((c) => Boolean(c.image_url));
+
+            if (colorRes.has_multiple_colors && colors.length >= 2) {
+              const { error: updErr } = await adminClient
+                .from('products')
+                .update({ color_options: colors })
+                .eq('id', prodId);
+              if (updErr) {
+                return {
+                  id: prodId,
+                  name: row.name || '',
+                  status: 'error',
+                  error: sanitizeText(updErr.message, 120),
+                  colorsCount: 0,
+                };
+              }
+              return {
+                id: prodId,
+                name: row.name || '',
+                status: 'separated',
+                colorsCount: colors.length,
+                colors,
+              };
+            }
+
+            return { id: prodId, name: row.name || '', status: 'single_color', colorsCount: 1 };
+          } catch (itemErr) {
+            return {
+              id: prodId,
+              name: row.name || '',
+              status: 'error',
+              error: sanitizeText(itemErr instanceof Error ? itemErr.message : 'AI error', 120),
+              colorsCount: 0,
+            };
+          }
+        })
+      );
+
+      return jsonResponse({ ok: true, results }, 200, corsHeaders);
+    }
 
     if (isColorAction) {
       const rawUrls = Array.isArray(parsedBody.imageUrls) ? parsedBody.imageUrls : [];

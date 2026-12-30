@@ -43,6 +43,7 @@ import {
   createCatalogProductRecord,
   dispatchDiscordProductWebhook,
   invokeLensAutofill,
+  invokeLensBackfillColorsBatch,
   invokeLensSeparateColors,
   syncProductImagesTable,
   uploadProductImagesToStorage,
@@ -1439,6 +1440,36 @@ function ProductCatalogCard({
     }
   };
 
+  const handleSeparateCardColors = async () => {
+    if (!supabase || busyAction || photos.length < 2) return;
+    setBusyAction('colors');
+    try {
+      const res = await invokeLensBackfillColorsBatch([product.id]);
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: res.error || 'AI color separation failed.' });
+        return;
+      }
+      const outcome = res.results?.[0];
+      if (outcome?.status === 'separated') {
+        const names = (outcome.colors || []).map((c) => c.name).join(', ');
+        setFeedback({
+          type: 'success',
+          text: `${product.name}: separated ${outcome.colorsCount} colours (${names}).`,
+        });
+        onUpdated();
+      } else if (outcome?.status === 'error') {
+        setFeedback({ type: 'error', text: outcome.error || 'AI could not analyze photos.' });
+      } else {
+        setFeedback({
+          type: 'info',
+          text: `${product.name}: AI detected a single colourway across photos.`,
+        });
+      }
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   const handleDelete = async () => {
     if (!supabase) return;
     setBusyAction('delete');
@@ -1567,6 +1598,17 @@ function ProductCatalogCard({
             <ExternalLink size={14} strokeWidth={1.5} />
             <span>Live</span>
           </a>
+          {photos.length >= 2 && (
+            <button
+              type="button"
+              className="adm-secondary-btn"
+              disabled={Boolean(busyAction)}
+              onClick={handleSeparateCardColors}
+            >
+              <ScanSearch size={14} strokeWidth={1.5} />
+              <span>{busyAction === 'colors' ? 'Detecting...' : 'AI colours'}</span>
+            </button>
+          )}
           <button
             type="button"
             className="adm-secondary-btn"
@@ -1882,6 +1924,25 @@ export function AdminCatalogManager({
   };
 
   const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [backfillState, setBackfillState] = useState({
+    running: false,
+    done: 0,
+    total: 0,
+    separated: 0,
+    singleColor: 0,
+    errors: 0,
+  });
+  const backfillStopRef = useRef(false);
+  const [scannedColorIds, setScannedColorIds] = useState(() => {
+    if (typeof window === 'undefined') return new Set();
+    try {
+      const raw = window.localStorage.getItem('luxe_color_backfill_scanned_v1');
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch {
+      return new Set();
+    }
+  });
 
   const catalogStats = useMemo(
     () => summarizeAdminCatalog(products, productViews, inventoryTransactions),
@@ -2011,6 +2072,95 @@ export function AdminCatalogManager({
 
   const { kpis } = catalogStats;
 
+  const backfillCandidates = useMemo(
+    () =>
+      filteredProducts.filter((prod) => {
+        const hasColors = Array.isArray(prod.color_options) && prod.color_options.length > 0;
+        if (hasColors) return false;
+        if (scannedColorIds.has(prod.id)) return false;
+        return extractOrderedProductImages(prod).length >= 2;
+      }),
+    [filteredProducts, scannedColorIds]
+  );
+
+  const handleBackfillColors = async () => {
+    if (backfillState.running || backfillCandidates.length === 0) return;
+    const queue = backfillCandidates.map((p) => p.id);
+    const waveSize = 4;
+    backfillStopRef.current = false;
+    setBackfillState({
+      running: true,
+      done: 0,
+      total: queue.length,
+      separated: 0,
+      singleColor: 0,
+      errors: 0,
+    });
+
+    const nextScanned = new Set(scannedColorIds);
+    let done = 0;
+    let separated = 0;
+    let singleColor = 0;
+    let errors = 0;
+
+    try {
+      for (let i = 0; i < queue.length; i += waveSize) {
+        if (backfillStopRef.current) break;
+        const waveIds = queue.slice(i, i + waveSize);
+        const res = await invokeLensBackfillColorsBatch(waveIds);
+        if (res.ok && Array.isArray(res.results)) {
+          for (const r of res.results) {
+            done += 1;
+            if (r.status === 'separated') {
+              separated += 1;
+              nextScanned.add(r.id);
+            } else if (r.status === 'single_color' || r.status === 'skipped') {
+              singleColor += 1;
+              nextScanned.add(r.id);
+            } else {
+              errors += 1;
+            }
+          }
+        } else {
+          done += waveIds.length;
+          errors += waveIds.length;
+        }
+
+        try {
+          window.localStorage.setItem(
+            'luxe_color_backfill_scanned_v1',
+            JSON.stringify(Array.from(nextScanned))
+          );
+        } catch {
+          // Ignore storage quota issues
+        }
+        setScannedColorIds(new Set(nextScanned));
+        setBackfillState({
+          running: true,
+          done,
+          total: queue.length,
+          separated,
+          singleColor,
+          errors,
+        });
+
+        if (i + waveSize < queue.length && !backfillStopRef.current) {
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      }
+
+      setFeedback({
+        type: separated > 0 ? 'success' : 'info',
+        text: `AI colour scan finished (${done}/${queue.length}): ${separated} multi-colour items separated, ${singleColor} single-colour, ${errors} errors.`,
+      });
+      if (separated > 0) {
+        onUpdated();
+      }
+    } finally {
+      setBackfillState((prev) => ({ ...prev, running: false }));
+    }
+  };
+
   return (
     <section className="adm-section" aria-label="Products and Inventory">
       {/* Top Catalog Actions Bar */}
@@ -2057,6 +2207,47 @@ export function AdminCatalogManager({
               : `Manage categories (${categories.length})`}
           </span>
         </button>
+
+        {backfillState.running ? (
+          <button
+            type="button"
+            className="adm-secondary-btn"
+            onClick={() => {
+              backfillStopRef.current = true;
+            }}
+          >
+            <X size={15} strokeWidth={1.5} />
+            <span>
+              Stop AI scan ({backfillState.done}/{backfillState.total} · {backfillState.separated} split)
+            </span>
+          </button>
+        ) : backfillCandidates.length > 0 ? (
+          <button
+            type="button"
+            className="adm-secondary-btn"
+            onClick={handleBackfillColors}
+            title="Automatically detect and separate multi-colour photos on existing catalog items"
+          >
+            <ScanSearch size={15} strokeWidth={1.5} />
+            <span>AI separate existing items ({backfillCandidates.length})</span>
+          </button>
+        ) : scannedColorIds.size > 0 ? (
+          <button
+            type="button"
+            className="adm-secondary-btn"
+            onClick={() => {
+              try {
+                window.localStorage.removeItem('luxe_color_backfill_scanned_v1');
+              } catch {
+                // Ignore
+              }
+              setScannedColorIds(new Set());
+            }}
+          >
+            <ScanSearch size={15} strokeWidth={1.5} />
+            <span>Re-check AI colours</span>
+          </button>
+        ) : null}
 
         <button type="button" className="adm-secondary-btn" onClick={handleExportInventoryCsv}>
           <Download size={15} strokeWidth={1.5} />

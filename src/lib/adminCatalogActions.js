@@ -284,6 +284,60 @@ export async function invokeLensSeparateColors(imageUrls = []) {
   }
 }
 
+export async function invokeLensBackfillColorsBatch(productIds = []) {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+  const cleanIds = Array.from(
+    new Set(
+      (Array.isArray(productIds) ? productIds : [])
+        .map((id) => sanitizePlainText(id, 64))
+        .filter((id) => /^[0-9a-f-]{32,36}$/i.test(id))
+    )
+  ).slice(0, 4);
+
+  if (cleanIds.length === 0) {
+    return { ok: false, error: 'No valid product IDs supplied for AI color separation.' };
+  }
+
+  try {
+    const { data, error: fnErr } = await invokeEdgeWithRateRetry(
+      {
+        action: 'backfill_colors_batch',
+        productIds: cleanIds,
+      },
+      50000,
+      2
+    );
+
+    if (fnErr || !data?.ok || !Array.isArray(data.results)) {
+      let serverError = data?.error || '';
+      if (!serverError && fnErr?.context && typeof fnErr.context.json === 'function') {
+        try {
+          const errJson = await fnErr.context.json();
+          serverError = errJson?.error || '';
+        } catch {
+          // Ignore malformed error JSON
+        }
+      }
+      return {
+        ok: false,
+        error: serverError || fnErr?.message || 'Batch color separation failed.',
+      };
+    }
+
+    return {
+      ok: true,
+      results: data.results,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach AI color backfill service.',
+    };
+  }
+}
+
 export async function invokeLensGroupItems(imageUrls = [], categories = [], { anchors = [] } = {}) {
   if (!supabase) {
     return { ok: false, error: 'Supabase client is not configured.' };
