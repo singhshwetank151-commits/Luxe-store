@@ -50,8 +50,7 @@
 }
 
 html,
-body,
-#root {
+body {
   width: 100%;
   min-height: 100%;
   background-color: var(--bg-page);
@@ -59,7 +58,12 @@ body,
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+#root {
+  width: 100%;
+  min-height: 100%;
 }
 
 /* Single calm entrance animation */
@@ -329,7 +333,7 @@ body,
   display: flex;
   align-items: center;
   padding: 88px 48px 72px;
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 .hero-grid {

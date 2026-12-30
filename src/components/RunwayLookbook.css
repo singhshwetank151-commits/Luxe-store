@@ -17,7 +17,6 @@
   display: grid;
   grid-template-columns: 1fr 296px;
   outline: none;
-  user-select: none;
 }
 
 /* Clean Editorial Desktop Stage (NO blurred watches behind) */
@@ -25,13 +24,18 @@
   position: relative;
   width: 100%;
   height: 100%;
-  padding: 78px 36px 24px;
-  overflow: hidden;
+  min-height: 0;
+  padding: 78px 36px 40px;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 240, 220, 0.25) transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 14px;
+  gap: 16px;
 }
 
 .rlb-pc-filters {
@@ -240,26 +244,26 @@
 .rlb-showcase {
   width: 100%;
   max-width: 1040px;
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 0;
-  height: 100%;
-  max-height: 620px;
-  margin: auto 0;
+  height: auto;
+  margin: 0;
   display: grid;
   grid-template-columns: minmax(280px, 460px) minmax(280px, 1fr);
   gap: 44px;
-  align-items: center;
+  align-items: start;
 }
 
 /* Left: Single Watch Frame + Multi-Photo Gallery */
 .rlb-gallery-col {
+  position: sticky;
+  top: 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
   min-width: 0;
-  height: 100%;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .rlb-image-frame {
@@ -984,9 +988,11 @@
   .rlb-showcase {
     grid-template-columns: 1fr;
     gap: 20px;
-    overflow-y: auto;
     align-content: start;
-    max-height: none;
+  }
+
+  .rlb-gallery-col {
+    position: static;
   }
 
   .rlb-image-frame {
