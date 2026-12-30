@@ -9,7 +9,6 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
-  Images,
   Play,
   Search,
   X,
@@ -1040,7 +1039,6 @@ export function RunwayLookbook({
                   ))}
                 </div>
               </div>
-              <div className="rlb-floor-shadow" aria-hidden="true" />
             </div>
 
             {activeMediaSlides.length > 1 && (
@@ -1312,12 +1310,6 @@ export function RunwayLookbook({
                 onClick={() => selectLook(lookIdx)}
               >
                 <div className="rlb-card-media">
-                  {photoCount > 1 && (
-                    <span className="rlb-card-photo-badge" aria-label={`${photoCount} photos`}>
-                      <Images size={11} strokeWidth={1.6} />
-                      <span>{photoCount}</span>
-                    </span>
-                  )}
                   <img
                     src={product.image || FALLBACK_WATCH_IMAGE}
                     alt={product.title}
@@ -1334,6 +1326,9 @@ export function RunwayLookbook({
                       <p className="rlb-card-price">{product.formattedPrice}</p>
                       {product.formattedOriginalPrice && (
                         <span className="rlb-card-orig">{product.formattedOriginalPrice}</span>
+                      )}
+                      {photoCount > 1 && (
+                        <span className="rlb-card-photos">· {photoCount} photos</span>
                       )}
                     </div>
                   </div>

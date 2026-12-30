@@ -96,7 +96,7 @@
 
 .my-order-id-line strong {
   font-size: 15px;
-  color: #fff0dc;
+  color: var(--text-primary);
   letter-spacing: 0.02em;
 }
 
@@ -113,13 +113,13 @@
   display: inline-flex;
   align-items: center;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
   border: 1px solid rgba(255, 240, 220, 0.2);
   background: rgba(255, 240, 220, 0.08);
-  color: #fff0dc;
+  color: var(--text-primary);
 }
 
 .my-order-badge.tone-pending {
@@ -297,9 +297,8 @@
 .my-order-history h4 {
   margin: 0 0 8px;
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255, 240, 220, 0.68);
+  font-weight: 600;
+  color: rgba(255, 240, 220, 0.72);
 }
 
 .my-order-items-list {
@@ -339,8 +338,8 @@
   border: none;
   background: transparent;
   padding: 0;
-  color: #fff0dc;
-  font-size: 13.5px;
+  color: var(--text-primary);
+  font-size: 14px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -354,8 +353,8 @@
 }
 
 .my-order-item-total {
-  font-size: 13.5px;
-  color: #fff0dc;
+  font-size: 14px;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -373,17 +372,16 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .my-order-detail-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255, 240, 220, 0.6);
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 240, 220, 0.68);
 }
 
 .my-order-detail-card p {
@@ -413,8 +411,8 @@
   margin-top: 4px;
   padding-top: 6px;
   border-top: 1px solid rgba(255, 240, 220, 0.12);
-  color: #fff0dc;
-  font-size: 13.5px;
+  color: var(--text-primary);
+  font-size: 14px;
 }
 
 .my-order-history ul {
@@ -443,9 +441,9 @@
 }
 
 .my-order-history-copy strong {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
-  color: #fff0dc;
+  color: var(--text-primary);
 }
 
 .my-order-history-copy small {

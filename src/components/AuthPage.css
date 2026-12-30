@@ -308,14 +308,15 @@
 .auth-avatar {
   width: 52px;
   height: 52px;
-  border-radius: 999px;
+  border-radius: 50%;
   background-color: rgba(255, 240, 220, 0.1);
   border: 1px solid rgba(255, 240, 220, 0.24);
-  color: #fff0dc;
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: 'Cinzel Decorative', Georgia, serif;
+  font-family: var(--font-sans);
+  font-weight: 600;
   font-size: 18px;
   flex-shrink: 0;
 }
@@ -373,7 +374,7 @@
 .auth-profile-tab {
   height: 40px;
   padding: 0 16px;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   border: 1px solid rgba(255, 240, 220, 0.16);
   background: rgba(255, 240, 220, 0.04);
   color: rgba(255, 240, 220, 0.78);

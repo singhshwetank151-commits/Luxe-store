@@ -145,8 +145,8 @@
 }
 
 .chk-section-title {
-  font-family: var(--font-serif);
-  font-weight: 400;
+  font-family: var(--font-sans);
+  font-weight: 600;
   font-size: 18px;
   margin-bottom: 20px;
 }
@@ -847,7 +847,7 @@
   }
 
   .chk-field span {
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .chk-field input {

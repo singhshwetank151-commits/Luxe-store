@@ -107,7 +107,7 @@
 .adm-denied-icon {
   width: 48px;
   height: 48px;
-  border-radius: 999px;
+  border-radius: 50%;
   background-color: rgba(245, 43, 48, 0.14);
   border: 1px solid rgba(245, 43, 48, 0.5);
   display: inline-flex;
@@ -1190,10 +1190,10 @@
   top: 6px;
   left: 6px;
   padding: 2px 7px;
-  border-radius: 999px;
-  background-color: #fff0dc;
+  border-radius: var(--radius-sm);
+  background-color: var(--text-primary);
   color: #360409;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1203,10 +1203,10 @@
   right: 6px;
   width: 24px;
   height: 24px;
-  border-radius: 999px;
+  border-radius: 50%;
   background-color: rgba(34, 3, 6, 0.85);
   border: 1px solid rgba(255, 240, 220, 0.25);
-  color: #fff0dc;
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1511,10 +1511,10 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background-color: rgba(255, 240, 220, 0.14);
   border: 1px solid rgba(255, 240, 220, 0.28);
-  color: #fff0dc;
+  color: var(--text-primary);
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2235,7 +2235,7 @@
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid rgba(255, 240, 220, 0.18);
-  background-color: #240306;
+  background-color: var(--surface-well);
 }
 
 .adm-batch-card-media img {
@@ -2316,13 +2316,13 @@
 
 .adm-batch-inline-warn {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #fef08a;
 }
 
 .adm-batch-inline-err {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #fecaca;
 }
 
@@ -2450,7 +2450,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #fef08a;
 }
@@ -2500,7 +2500,7 @@
 
 .adm-live-cart-chip strong {
   display: block;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
