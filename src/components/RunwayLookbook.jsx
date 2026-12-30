@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  Images,
   Play,
   Search,
   X,
