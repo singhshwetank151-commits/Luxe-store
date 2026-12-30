@@ -649,6 +649,176 @@ Return ONLY a single raw JSON object (no markdown prose) with exact keys:
   };
 }
 
+interface ColorOptionOutput {
+  name: string;
+  hex: string;
+  primary_image_index: number;
+  image_indices: number[];
+}
+
+const COLOR_HEX_FALLBACKS: Array<[RegExp, string]> = [
+  [/black|noir|obsidian|onyx|charcoal|jet/i, '#18181B'],
+  [/white|ivory|cream|pearl|off[\s-]?white|snow/i, '#F4EFE6'],
+  [/maroon|burgundy|wine|oxblood|crimson/i, '#7C1424'],
+  [/red|ruby|scarlet|cherry/i, '#B91C1C'],
+  [/navy|midnight/i, '#1E3A5F'],
+  [/blue|cobalt|azure|sapphire|teal|cyan/i, '#2563EB'],
+  [/green|emerald|olive|forest|sage|mint/i, '#166534'],
+  [/gold|champagne|brass/i, '#D4AF37'],
+  [/rose\s*gold|copper|peach|blush|pink/i, '#D98A7B'],
+  [/silver|steel|grey|gray|platinum|titanium/i, '#9CA3AF'],
+  [/brown|tan|camel|cognac|chocolate|coffee|leather/i, '#78472A'],
+  [/beige|taupe|sand|khaki|nude/i, '#D6C2A3'],
+  [/yellow|mustard|amber/i, '#CA8A04'],
+  [/purple|violet|plum|lavender/i, '#6D28D9'],
+  [/orange|coral|rust|terracotta/i, '#C2410C'],
+];
+
+function sanitizeHexColor(rawHex: unknown, fallbackName = ''): string {
+  const s = String(rawHex ?? '').trim();
+  const match = s.match(/^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/);
+  if (match) {
+    const body = match[1];
+    if (body.length === 3) {
+      return `#${body[0]}${body[0]}${body[1]}${body[1]}${body[2]}${body[2]}`.toUpperCase();
+    }
+    return `#${body.toUpperCase()}`;
+  }
+  for (const [pattern, hex] of COLOR_HEX_FALLBACKS) {
+    if (pattern.test(fallbackName)) return hex;
+  }
+  return '#7C1424';
+}
+
+function validateColorSeparationOutput(
+  raw: unknown,
+  candidateCount: number
+): { has_multiple_colors: boolean; colors: ColorOptionOutput[] } {
+  const obj =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const rawColors = Array.isArray(obj.colors) ? obj.colors : [];
+  const usedIndices = new Set<number>();
+  const mergedByName = new Map<string, ColorOptionOutput>();
+
+  for (const entry of rawColors) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    const cleanName = sanitizeText(rec.name, 40);
+    if (!cleanName || cleanName.length < 2) continue;
+
+    const rawIndices = Array.isArray(rec.image_indices) ? rec.image_indices : [];
+    const indices: number[] = [];
+    for (const idxRaw of rawIndices) {
+      const idx = Number(idxRaw);
+      if (Number.isInteger(idx) && idx >= 0 && idx < candidateCount && !usedIndices.has(idx)) {
+        usedIndices.add(idx);
+        indices.push(idx);
+      }
+    }
+    if (indices.length === 0) continue;
+
+    const primaryRaw = Number(rec.primary_image_index);
+    const primaryIndex = indices.includes(primaryRaw) ? primaryRaw : indices[0];
+    const orderedIndices = [primaryIndex, ...indices.filter((i) => i !== primaryIndex)];
+
+    const key = cleanName.toLowerCase();
+    const existing = mergedByName.get(key);
+    if (existing) {
+      for (const idx of orderedIndices) {
+        if (!existing.image_indices.includes(idx)) existing.image_indices.push(idx);
+      }
+    } else {
+      mergedByName.set(key, {
+        name: cleanName,
+        hex: sanitizeHexColor(rec.hex, cleanName),
+        primary_image_index: primaryIndex,
+        image_indices: orderedIndices,
+      });
+    }
+  }
+
+  const colors = Array.from(mergedByName.values()).slice(0, 12);
+  if (colors.length > 0) {
+    for (let i = 0; i < candidateCount; i++) {
+      if (!usedIndices.has(i)) {
+        colors[0].image_indices.push(i);
+      }
+    }
+  }
+
+  return {
+    has_multiple_colors: colors.length >= 2 && Boolean(obj.has_multiple_colors !== false),
+    colors,
+  };
+}
+
+async function separateColorsWithGemini(
+  geminiApiKey: string,
+  candidateImages: Array<{ mimeType: string; base64: string }>
+): Promise<{ has_multiple_colors: boolean; colors: ColorOptionOutput[] }> {
+  const systemInstruction = `You are a precision e-commerce catalog color-separation vision system for Luxe Store.
+A merchant uploaded ${candidateImages.length} photos (0-based indices 0..${candidateImages.length - 1}) of ONE product listing.
+Inspect the product color/finish/dial/fabric in EVERY photo carefully and group photos by colorway:
+- Put all angles/close-ups/box shots showing the SAME product colorway into the same color entry.
+- Put different colorways/finishes (e.g. Maroon Red vs Black vs Ivory White vs Navy Blue vs Forest Green, or Silver Dial vs Gold Dial vs Black Dial) into SEPARATE color entries.
+- Ignore studio backgrounds when picking colors; pick the accurate #RRGGBB hex of the product/garment/dial/leather itself.
+- Choose clean concise colorway names (e.g. "Maroon Red", "Black", "Ivory White", "Navy Blue", "Forest Green", "Rose Gold", "Silver").
+- Set "primary_image_index" to the clearest front hero photo index for that color.
+- Every candidate index 0..${candidateImages.length - 1} must belong to exactly one color entry.
+- If ALL photos show the same single color (just different angles), set "has_multiple_colors": false and return 1 entry.
+Return ONLY a raw JSON object with exact keys:
+{
+  "has_multiple_colors": true,
+  "colors": [
+    {
+      "name": "Maroon Red",
+      "hex": "#7C1424",
+      "primary_image_index": 0,
+      "image_indices": [0, 1]
+    }
+  ]
+}`;
+
+  const userParts: Array<Record<string, unknown>> = [
+    { text: `Separate these ${candidateImages.length} product photos by colorway:` },
+  ];
+  candidateImages.forEach((img, idx) => {
+    userParts.push({ text: `Photo ${idx}:` });
+    userParts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+  });
+
+  const resJson = await callGeminiGenerateContent(
+    geminiApiKey,
+    {
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: userParts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
+        maxOutputTokens: 1600,
+      },
+    },
+    GEMINI_CANDIDATE_MODELS,
+    { timeoutMs: 22000 }
+  );
+
+  const jsonData = (await resJson.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+  };
+  const jsonText =
+    jsonData.candidates?.[0]?.content?.parts
+      ?.filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text || '')
+      .join('\n')
+      .trim() || '';
+  if (!jsonText) {
+    throw new Error('Gemini returned empty color separation output.');
+  }
+
+  const parsed = safeJsonParse(extractJsonObjectText(jsonText));
+  return validateColorSeparationOutput(parsed, candidateImages.length);
+}
+
 interface GroupedItemOutput {
   matched_group_id: string;
   label: string;
@@ -727,9 +897,9 @@ async function groupStockItemsWithGemini(
 
   const systemInstruction = `You are a master luxury stock merchandising vision system.
 A merchant uploaded ${candidateImages.length} candidate product photos (0-based indices 0..${candidateImages.length - 1}) showing various stock items (typically 2 to 10 photos per item: different angles, close-ups, wrist/on-body shots, or box/packaging shots of the same item).
-Examine EVERY photo carefully and cluster them by exact item:
-- Put ALL angles, detail shots, and box/packaging photos belonging to the SAME exact item & colorway into the SAME group.
-- Keep different products (e.g., watch vs perfume vs purse, or different models, or clearly different colorways like black dial vs blue dial) in SEPARATE groups.
+Examine EVERY photo carefully and cluster them by product model:
+- Put ALL angles, detail shots, box/packaging shots, and different colorways of the EXACT SAME product model/design into the SAME group (for example, the same kurta/kurti pattern, watch model, or handbag model photographed in Red, Black, Blue, Green, White belongs in one product group).
+- Keep genuinely different product models or items (e.g., watch vs perfume vs purse, or different watch models/designs) in SEPARATE groups.
 - Every candidate index 0..${candidateImages.length - 1} MUST appear in EXACTLY ONE group (no duplicates, no missing indices).${anchorSection}
 Allowed category slugs: ${categoryGuide || 'mens-watches'}.
 Return ONLY a raw JSON object with exact structure:
@@ -882,8 +1052,11 @@ Deno.serve(async (req: Request) => {
 
     const action = sanitizeText(parsedBody.action || 'lookup', 32);
     const isGroupAction = action === 'group_items';
-    const cooldownMs = isGroupAction ? ADMIN_GROUP_COOLDOWN_MS : ADMIN_COOLDOWN_MS;
-    const rateKey = `${isGroupAction ? 'lens_group' : 'lens_lookup'}:${userData.user.id}`;
+    const isColorAction = action === 'separate_colors';
+    const cooldownMs = isGroupAction || isColorAction ? ADMIN_GROUP_COOLDOWN_MS : ADMIN_COOLDOWN_MS;
+    const rateKey = `${
+      isGroupAction ? 'lens_group' : isColorAction ? 'lens_colors' : 'lens_lookup'
+    }:${userData.user.id}`;
 
     // Per-admin cooldown against excessive AI API billing
     const { data: rlRow } = await adminClient
@@ -907,6 +1080,72 @@ Deno.serve(async (req: Request) => {
       window_started_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
+
+    if (isColorAction) {
+      const rawUrls = Array.isArray(parsedBody.imageUrls) ? parsedBody.imageUrls : [];
+      const cleanUrls = Array.from(
+        new Set(
+          rawUrls
+            .map((u) => String(u || '').trim())
+            .filter((u) => u && isSafeExternalHttpsUrl(u))
+        )
+      ).slice(0, MAX_GROUP_IMAGES);
+
+      if (cleanUrls.length === 0) {
+        return jsonResponse(
+          { ok: false, error: 'Provide at least 1 valid https:// photo URL to detect colors.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const fetched = await Promise.all(cleanUrls.map((u) => fetchAndValidateImage(u)));
+      const failed = fetched.find((f) => !f.ok);
+      if (failed && !failed.ok) {
+        return jsonResponse({ ok: false, error: failed.error }, 400, corsHeaders);
+      }
+
+      const validImages = fetched.filter(
+        (f): f is { ok: true; mimeType: string; base64: string; byteLength: number } => f.ok
+      );
+      const totalBytes = validImages.reduce((sum, img) => sum + img.byteLength, 0);
+      if (totalBytes > MAX_GROUP_TOTAL_BYTES) {
+        return jsonResponse(
+          { ok: false, error: 'Photos exceed the 20 MB AI analysis limit.' },
+          400,
+          corsHeaders
+        );
+      }
+
+      const colorRes = await separateColorsWithGemini(
+        geminiApiKey,
+        validImages.map((img) => ({ mimeType: img.mimeType, base64: img.base64 }))
+      );
+
+      const colors = colorRes.colors
+        .map((c) => {
+          const urls = c.image_indices.map((idx) => cleanUrls[idx]).filter(Boolean);
+          const heroUrl = cleanUrls[c.primary_image_index] || urls[0] || '';
+          return {
+            name: c.name,
+            hex: c.hex,
+            image_url: heroUrl,
+            image_urls: urls,
+          };
+        })
+        .filter((c) => Boolean(c.image_url));
+
+      return jsonResponse(
+        {
+          ok: true,
+          provider: 'Gemini Vision Colour AI',
+          has_multiple_colors: colorRes.has_multiple_colors && colors.length >= 2,
+          colors,
+        },
+        200,
+        corsHeaders
+      );
+    }
 
     if (isGroupAction) {
       const rawUrls = Array.isArray(parsedBody.imageUrls) ? parsedBody.imageUrls : [];

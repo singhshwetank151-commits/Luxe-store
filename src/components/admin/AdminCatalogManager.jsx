@@ -23,6 +23,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { COLOR_SWATCH_PRESETS } from '../../data/catalog';
 import { formatInr } from '../../lib/currency';
 import {
   buildInventoryCsv,
@@ -32,6 +33,7 @@ import {
 } from '../../lib/inventorySummary';
 import {
   applyAutofillToQueueEntry,
+  applyColorSeparationToQueueEntry,
   loadSavedBatchQueue,
   makeSuggestedProductSku as makeSuggestedSku,
   saveBatchQueue,
@@ -41,6 +43,7 @@ import {
   createCatalogProductRecord,
   dispatchDiscordProductWebhook,
   invokeLensAutofill,
+  invokeLensSeparateColors,
   syncProductImagesTable,
   uploadProductImagesToStorage,
   uploadProductVideoToStorage,
@@ -96,6 +99,7 @@ function createEmptyDraft(categories) {
     shortDescription: '',
     fullDescription: '',
     imageUrls: [],
+    colorOptions: [],
     videoUrl: '',
     status: 'active',
     specsText: '',
@@ -118,6 +122,7 @@ function ProductEditorForm({
   const [uploadingCount, setUploadingCount] = useState(0);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [identifyingImage, setIdentifyingImage] = useState(false);
+  const [separatingColors, setSeparatingColors] = useState(false);
   const [autoLensOnUpload, setAutoLensOnUpload] = useState(!isEditing);
   const [lensInfo, setLensInfo] = useState(null);
   const [lensStatus, setLensStatus] = useState(null);
@@ -257,14 +262,170 @@ function ProductEditorForm({
     }
   };
 
+  const runColorSeparation = async (urls, { silentSingle = true } = {}) => {
+    const cleanUrls = (Array.isArray(urls) ? urls : [])
+      .map((u) => String(u || '').trim())
+      .filter((u) => /^https:\/\/[^\s<>]+$/i.test(u));
+    if (cleanUrls.length < 2) {
+      if (!silentSingle) {
+        setFeedback({
+          type: 'error',
+          text: 'Upload at least 2 photos so AI can detect and separate multiple colours.',
+        });
+      }
+      return null;
+    }
+
+    setSeparatingColors(true);
+    try {
+      const res = await invokeLensSeparateColors(cleanUrls);
+      if (!mountedRef.current) return null;
+      if (!res.ok) {
+        if (!silentSingle) {
+          setFeedback({ type: 'error', text: res.error || 'AI color separation failed.' });
+        }
+        return null;
+      }
+
+      if (res.hasMultipleColors && res.colors.length >= 2) {
+        setForm((prev) => {
+          const prevPrices = new Map(
+            (Array.isArray(prev.colorOptions) ? prev.colorOptions : []).map((c) => [
+              String(c.name || '').trim().toLowerCase(),
+              { price: c.price, original_price: c.original_price },
+            ])
+          );
+          return {
+            ...prev,
+            colorOptions: res.colors.map((c) => {
+              const saved = prevPrices.get(c.name.toLowerCase());
+              return {
+                ...c,
+                price: saved?.price ?? c.price ?? '',
+                original_price: saved?.original_price ?? c.original_price ?? '',
+              };
+            }),
+          };
+        });
+        const names = res.colors.map((c) => c.name).join(', ');
+        if (!silentSingle) {
+          setFeedback({
+            type: 'success',
+            text: `AI separated ${res.colors.length} colours: ${names}.`,
+          });
+        }
+        return res;
+      }
+
+      if (!silentSingle) {
+        setFeedback({
+          type: 'info',
+          text: 'All uploaded photos appear to show a single colourway. You can still add colour variants manually below.',
+        });
+      }
+      return res;
+    } finally {
+      if (mountedRef.current) setSeparatingColors(false);
+    }
+  };
+
+  const handleUploadColorPhoto = async (colorIdx, e) => {
+    const file = e.target.files?.[0];
+    if (!file || !supabase) return;
+    setUploadingCount(1);
+    try {
+      const { uploadedUrls, errors } = await uploadProductImagesToStorage(
+        [file],
+        `${form.name || form.sku || 'item'}-color`,
+        1
+      );
+      if (uploadedUrls[0]) {
+        const url = uploadedUrls[0];
+        setForm((prev) => {
+          const prevImgs = Array.isArray(prev.imageUrls) ? prev.imageUrls : [];
+          const nextImgs =
+            !prevImgs.includes(url) && prevImgs.length < MAX_PRODUCT_IMAGES
+              ? [...prevImgs, url]
+              : prevImgs;
+          const nextColors = (Array.isArray(prev.colorOptions) ? prev.colorOptions : []).map(
+            (c, idx) =>
+              idx === colorIdx
+                ? {
+                    ...c,
+                    image_url: url,
+                    image_urls: [url, ...(c.image_urls || []).filter((u) => u !== url)],
+                  }
+                : c
+          );
+          return { ...prev, imageUrls: nextImgs, colorOptions: nextColors };
+        });
+        setFeedback({ type: 'success', text: 'Uploaded colour swatch photo.' });
+      } else if (errors[0]) {
+        setFeedback({ type: 'error', text: errors[0] });
+      }
+    } finally {
+      setUploadingCount(0);
+      e.target.value = '';
+    }
+  };
+
+  const updateColorOption = (colorIdx, patch) => {
+    setForm((prev) => ({
+      ...prev,
+      colorOptions: (Array.isArray(prev.colorOptions) ? prev.colorOptions : []).map((c, idx) =>
+        idx === colorIdx ? { ...c, ...patch } : c
+      ),
+    }));
+  };
+
+  const addColorOptionRow = (preset = null) => {
+    const fallbackUrl = imageUrls[0] || '';
+    const existing = Array.isArray(form.colorOptions) ? form.colorOptions : [];
+    const name = preset?.name || `Colour ${existing.length + 1}`;
+    const hex = preset?.hex || '#7C1424';
+    if (
+      preset &&
+      existing.some((c) => String(c.name || '').trim().toLowerCase() === name.toLowerCase())
+    ) {
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      colorOptions: [
+        ...(Array.isArray(prev.colorOptions) ? prev.colorOptions : []),
+        {
+          name,
+          hex,
+          image_url: fallbackUrl,
+          image_urls: fallbackUrl ? [fallbackUrl] : [],
+          price: '',
+          original_price: '',
+        },
+      ],
+    }));
+  };
+
+  const removeColorOptionRow = (colorIdx) => {
+    setForm((prev) => ({
+      ...prev,
+      colorOptions: (Array.isArray(prev.colorOptions) ? prev.colorOptions : []).filter(
+        (_, idx) => idx !== colorIdx
+      ),
+    }));
+  };
+
   const handleManualLensClick = () => {
     if (!coverImageUrl && pendingTypedImageUrl) {
-      updateField('imageUrls', [pendingTypedImageUrl]);
+      const nextUrls = [pendingTypedImageUrl];
+      updateField('imageUrls', nextUrls);
       setUrlInput('');
       runLensLookup(pendingTypedImageUrl, { mode: 'manual' });
       return;
     }
     runLensLookup(coverImageUrl, { mode: 'manual' });
+    if (imageUrls.length >= 2 && !(form.colorOptions?.length > 0)) {
+      runColorSeparation(imageUrls, { silentSingle: true });
+    }
   };
 
   const handleAddImageUrl = () => {
@@ -334,25 +495,31 @@ function ProductEditorForm({
 
       if (uploadedUrls.length > 0) {
         const hadPhotosBefore = imageUrls.length > 0;
-        setForm((prev) => {
-          const prevUrls = Array.isArray(prev.imageUrls) ? prev.imageUrls : [];
-          const merged = [...prevUrls];
-          for (const u of uploadedUrls) {
-            if (!merged.includes(u) && merged.length < MAX_PRODUCT_IMAGES) {
-              merged.push(u);
-            }
+        const mergedUrls = [...imageUrls];
+        for (const u of uploadedUrls) {
+          if (!mergedUrls.includes(u) && mergedUrls.length < MAX_PRODUCT_IMAGES) {
+            mergedUrls.push(u);
           }
-          return { ...prev, imageUrls: merged };
-        });
+        }
+        setForm((prev) => ({ ...prev, imageUrls: mergedUrls }));
 
         const shouldAutoLookup =
           !hadPhotosBefore &&
           autoLensOnUpload &&
           !form.name.trim() &&
           !form.fullDescription.trim();
+        const shouldAutoColorSplit =
+          autoLensOnUpload &&
+          mergedUrls.length >= 2 &&
+          (!Array.isArray(form.colorOptions) || form.colorOptions.length === 0);
 
         if (shouldAutoLookup) {
           runLensLookup(uploadedUrls[0], { mode: 'auto' });
+          if (shouldAutoColorSplit) {
+            runColorSeparation(mergedUrls, { silentSingle: true });
+          }
+        } else if (shouldAutoColorSplit) {
+          runColorSeparation(mergedUrls, { silentSingle: false });
         } else {
           setFeedback({
             type: 'success',
@@ -444,6 +611,7 @@ function ProductEditorForm({
               full_description: d.fullDescription || null,
               main_image_url: d.mainImageUrl,
               video_url: d.videoUrl,
+              color_options: d.colorOptions,
               status: d.status,
             })
             .eq('id', form.id),
@@ -852,6 +1020,143 @@ function ProductEditorForm({
           </div>
         </div>
 
+        {/* AI + MANUAL COLOUR VARIANTS */}
+        <div className="adm-field adm-full-span">
+          <div className="adm-color-head">
+            <div>
+              <span>
+                Colour variants ({Array.isArray(form.colorOptions) ? form.colorOptions.length : 0})
+              </span>
+              <small className="adm-color-subnote">
+                AI separates multi-colour photos into clickable swatches and PDP thumbnails automatically.
+              </small>
+            </div>
+            <div className="adm-card-actions">
+              <button
+                type="button"
+                className="adm-secondary-btn"
+                disabled={imageUrls.length < 2 || separatingColors || uploadingImage}
+                onClick={() => runColorSeparation(imageUrls, { silentSingle: false })}
+              >
+                <ScanSearch size={15} strokeWidth={1.5} />
+                <span>
+                  {separatingColors ? 'Separating colours...' : 'Separate colours with AI'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="adm-secondary-btn"
+                onClick={() => addColorOptionRow()}
+              >
+                <Plus size={15} strokeWidth={1.5} />
+                <span>Add colour</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="adm-color-preset-row">
+            <span className="adm-color-preset-label">Quick add:</span>
+            {COLOR_SWATCH_PRESETS.map((preset) => (
+              <button
+                key={preset.name}
+                type="button"
+                className="adm-color-preset-chip"
+                onClick={() => addColorOptionRow(preset)}
+              >
+                <span
+                  className="adm-swatch-dot"
+                  style={{ backgroundColor: preset.hex }}
+                  aria-hidden="true"
+                />
+                <span>{preset.name}</span>
+              </button>
+            ))}
+          </div>
+
+          {Array.isArray(form.colorOptions) && form.colorOptions.length > 0 && (
+            <div className="adm-color-rows">
+              {form.colorOptions.map((c, colorIdx) => (
+                <div key={`${colorIdx}-${c.name}`} className="adm-color-row">
+                  <div className="adm-color-swatch-input-wrap">
+                    <input
+                      type="color"
+                      aria-label={`Swatch colour for ${c.name || `colour ${colorIdx + 1}`}`}
+                      value={/^#[0-9a-fA-F]{6}$/i.test(c.hex || '') ? c.hex : '#7C1424'}
+                      onChange={(e) =>
+                        updateColorOption(colorIdx, { hex: e.target.value.toUpperCase() })
+                      }
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    className="adm-color-name-input"
+                    maxLength={40}
+                    placeholder="Colour name (e.g. Maroon Red)"
+                    value={c.name || ''}
+                    onChange={(e) => updateColorOption(colorIdx, { name: e.target.value })}
+                  />
+
+                  <input
+                    type="number"
+                    min={1}
+                    step="any"
+                    className="adm-color-price-input"
+                    placeholder="₹ Override (opt.)"
+                    title="Leave blank to use the product selling price"
+                    value={c.price ?? ''}
+                    onChange={(e) =>
+                      updateColorOption(colorIdx, {
+                        price: e.target.value === '' ? '' : e.target.value,
+                      })
+                    }
+                  />
+
+                  <div className="adm-color-thumbs-picker" aria-label="Choose colour photo">
+                    {imageUrls.map((url, uIdx) => {
+                      const isMain = c.image_url === url;
+                      return (
+                        <button
+                          key={`${url}-${uIdx}`}
+                          type="button"
+                          className={`adm-color-thumb-opt ${isMain ? 'is-selected' : ''}`}
+                          title={`Use photo ${uIdx + 1} for ${c.name || 'this colour'}`}
+                          onClick={() =>
+                            updateColorOption(colorIdx, {
+                              image_url: url,
+                              image_urls: [url],
+                            })
+                          }
+                        >
+                          <img src={url} alt="" />
+                        </button>
+                      );
+                    })}
+                    <label className="adm-color-upload-mini" title="Upload photo for this colour">
+                      <Upload size={13} strokeWidth={1.6} />
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="adm-hidden-file"
+                        onChange={(e) => handleUploadColorPhoto(colorIdx, e)}
+                      />
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="adm-secondary-btn adm-danger-ghost"
+                    aria-label={`Remove ${c.name || 'colour'}`}
+                    onClick={() => removeColorOptionRow(colorIdx)}
+                  >
+                    <X size={14} strokeWidth={1.6} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* PRODUCT VIDEO (OPTIONAL) */}
         <div className="adm-field adm-full-span">
           <span>Product video (optional · MP4, WebM, MOV up to 50 MB)</span>
@@ -1210,6 +1515,22 @@ function ProductCatalogCard({
               <span className="adm-pill">
                 {photos.length} {photos.length === 1 ? 'photo' : 'photos'}
               </span>
+              {Array.isArray(product.color_options) && product.color_options.length > 0 && (
+                <span className="adm-pill adm-pill-colors">
+                  {product.color_options.slice(0, 5).map((c, idx) => (
+                    <span
+                      key={`${c.name}-${idx}`}
+                      className="adm-swatch-dot"
+                      style={{ backgroundColor: c.hex || '#7C1424' }}
+                      title={c.name}
+                    />
+                  ))}
+                  <span>
+                    {product.color_options.length}{' '}
+                    {product.color_options.length === 1 ? 'colour' : 'colours'}
+                  </span>
+                </span>
+              )}
               {product.video_url && (
                 <span className="adm-pill adm-pill-with-icon">
                   <Video size={12} strokeWidth={1.6} />
@@ -1505,23 +1826,31 @@ export function AdminCatalogManager({
         )
       );
 
-      invokeLensAutofill(target.imageUrls[0], categories, {
-        extraImageUrls: target.imageUrls.slice(1, 3),
-      })
-        .then((res) => {
+      Promise.all([
+        invokeLensAutofill(target.imageUrls[0], categories, {
+          extraImageUrls: target.imageUrls.slice(1, 3),
+        }),
+        target.imageUrls.length >= 2 && !(target.colorOptions?.length > 0)
+          ? invokeLensSeparateColors(target.imageUrls).catch(() => null)
+          : Promise.resolve(null),
+      ])
+        .then(([res, colorRes]) => {
           aiInFlightRef.current.delete(target.queueId);
           if (!batchMountedRef.current) return;
           setBatchQueue((prev) =>
             prev.map((entry) => {
               if (entry.queueId !== target.queueId) return entry;
-              if (!res.ok) {
-                return {
-                  ...entry,
-                  aiStatus: 'failed',
-                  aiError: res.error || 'AI identification failed. Retry or edit manually.',
-                };
+              let updated = !res.ok
+                ? {
+                    ...entry,
+                    aiStatus: 'failed',
+                    aiError: res.error || 'AI identification failed. Retry or edit manually.',
+                  }
+                : applyAutofillToQueueEntry(entry, res.ai);
+              if (colorRes?.ok) {
+                updated = applyColorSeparationToQueueEntry(updated, colorRes);
               }
-              return applyAutofillToQueueEntry(entry, res.ai);
+              return updated;
             })
           );
         })
@@ -1672,6 +2001,7 @@ export function AdminCatalogManager({
       shortDescription: prod.short_description || '',
       fullDescription: prod.full_description || '',
       imageUrls: extractOrderedProductImages(prod),
+      colorOptions: Array.isArray(prod.color_options) ? prod.color_options : [],
       videoUrl: prod.video_url || '',
       status: prod.status || 'active',
       specsText: '',

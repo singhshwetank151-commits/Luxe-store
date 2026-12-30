@@ -88,16 +88,24 @@ function ScopedCartProvider({ storageKey, children }) {
           limitError = `Basket limit of ${MAX_CART_DISTINCT_ITEMS} distinct items reached.`;
           return prev;
         }
+        const unitPrice = Number.isFinite(Number(variant.price)) && Number(variant.price) > 0
+          ? Number(variant.price)
+          : product.price;
+        const formattedPrice = variant.formattedPrice || product.formattedPrice;
+        const unitImage = variant.image || product.image;
+
         return [
           ...prev,
           {
             productId: product.id,
             variantId: variant.id,
             variantLabel: variant.label,
+            colorName: variant.colorName || null,
+            colorHex: variant.colorHex || null,
             title: product.title,
-            price: product.price,
-            formattedPrice: product.formattedPrice,
-            image: product.image,
+            price: unitPrice,
+            formattedPrice,
+            image: unitImage,
             quantity: 1,
           },
         ];
@@ -167,12 +175,24 @@ function ScopedCartProvider({ storageKey, children }) {
           .filter((_, idx) => idx !== targetIdx);
       }
 
+      const nextUnitPrice =
+        Number.isFinite(Number(nextVariant.price)) && Number(nextVariant.price) > 0
+          ? Number(nextVariant.price)
+          : product.price;
+      const nextFormattedPrice = nextVariant.formattedPrice || product.formattedPrice;
+      const nextImage = nextVariant.image || product.image;
+
       return prev.map((entry, idx) =>
         idx === targetIdx
           ? {
               ...entry,
               variantId: nextVariant.id,
               variantLabel: nextVariant.label,
+              colorName: nextVariant.colorName || null,
+              colorHex: nextVariant.colorHex || null,
+              price: nextUnitPrice,
+              formattedPrice: nextFormattedPrice,
+              image: nextImage,
             }
           : entry
       );

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, Minus, Plus, Trash2, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useAuth, useCart, useRouter } from '../context/storeHooks';
-import { getProductById } from '../data/catalog';
+import { findProductVariant, getProductById } from '../data/catalog';
 import { formatInr } from '../lib/currency';
 import {
   MAX_ITEM_QUANTITY,
@@ -209,7 +209,23 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                     <ul className="cp-item-list">
                       {items.map((item) => {
                         const catalogProd = getProductById(item.productId);
-                        const hasMultipleSizes = (catalogProd?.variants?.length || 0) > 1;
+                        const colorOpts = catalogProd?.colorOptions || [];
+                        const sizeOpts = catalogProd?.sizeOptions || [];
+                        const hasColors = colorOpts.length > 1;
+                        const hasSizes = sizeOpts.length > 1;
+                        const hasDualDimensions = hasColors && hasSizes;
+                        const currentVariant = catalogProd?.variants?.find(
+                          (v) => v.id === item.variantId
+                        );
+                        const activeColorSlug =
+                          currentVariant?.colorSlug || colorOpts[0]?.slug || '';
+                        const activeSizeValue =
+                          currentVariant?.optionValue ||
+                          currentVariant?.size ||
+                          sizeOpts[0] ||
+                          '';
+                        const hasMultipleVariants = (catalogProd?.variants?.length || 0) > 1;
+
                         return (
                         <li key={`${item.productId}-${item.variantId}`} className="cp-item-row">
                           <div
@@ -227,10 +243,65 @@ function ScopedCartPage({ initialMode, user, isAuthenticated }) {
                             >
                               {item.title}
                             </button>
-                            {hasMultipleSizes ? (
+                            {hasDualDimensions ? (
+                              <div className="cp-item-size-row">
+                                <label className="cp-item-size-wrap">
+                                  <span className="cp-item-size-label">Colour:</span>
+                                  <select
+                                    className="cp-item-size-select"
+                                    aria-label={`Select colour for ${item.title}`}
+                                    value={activeColorSlug}
+                                    onChange={(e) => {
+                                      const nextVar = findProductVariant(catalogProd, {
+                                        colorSlugOrName: e.target.value,
+                                        sizeOrOptionValue: activeSizeValue,
+                                      });
+                                      if (nextVar) {
+                                        updateVariant(item.productId, item.variantId, nextVar.id);
+                                      }
+                                    }}
+                                  >
+                                    {colorOpts.map((c) => (
+                                      <option key={c.slug} value={c.slug}>
+                                        {c.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="cp-item-size-wrap">
+                                  <span className="cp-item-size-label">
+                                    {/size/i.test(catalogProd?.variantLabel || 'Size') ? 'Size:' : 'Option:'}
+                                  </span>
+                                  <select
+                                    className="cp-item-size-select"
+                                    aria-label={`Select size for ${item.title}`}
+                                    value={activeSizeValue}
+                                    onChange={(e) => {
+                                      const nextVar = findProductVariant(catalogProd, {
+                                        colorSlugOrName: activeColorSlug,
+                                        sizeOrOptionValue: e.target.value,
+                                      });
+                                      if (nextVar) {
+                                        updateVariant(item.productId, item.variantId, nextVar.id);
+                                      }
+                                    }}
+                                  >
+                                    {sizeOpts.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+                            ) : hasMultipleVariants ? (
                               <label className="cp-item-size-wrap">
                                 <span className="cp-item-size-label">
-                                  {/size/i.test(catalogProd?.variantLabel || 'Size') ? 'Size:' : 'Option:'}
+                                  {hasColors
+                                    ? 'Colour:'
+                                    : /size/i.test(catalogProd?.variantLabel || 'Size')
+                                    ? 'Size:'
+                                    : 'Option:'}
                                 </span>
                                 <select
                                   className="cp-item-size-select"

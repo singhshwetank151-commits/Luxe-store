@@ -5,6 +5,7 @@ import {
   MAX_PRODUCT_IMAGES,
   MAX_PROOF_FILE_BYTES,
   MAX_VIDEO_FILE_BYTES,
+  normalizeColorOptions,
   normalizeLensAutofillResult,
   sanitizePlainText,
   slugifyProductName,
@@ -223,6 +224,66 @@ export async function invokeLensAutofill(imageUrl, categories = [], { extraImage
   }
 }
 
+export async function invokeLensSeparateColors(imageUrls = []) {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+  const cleanUrls = Array.from(
+    new Set(
+      (Array.isArray(imageUrls) ? imageUrls : [])
+        .map((u) => String(u || '').trim())
+        .filter((u) => /^https:\/\/[^\s<>]+$/i.test(u))
+    )
+  ).slice(0, 18);
+
+  if (cleanUrls.length === 0) {
+    return {
+      ok: false,
+      error: 'Upload at least 1 public https:// photo before separating colors with AI.',
+    };
+  }
+
+  try {
+    const { data, error: fnErr } = await invokeEdgeWithRateRetry(
+      {
+        action: 'separate_colors',
+        imageUrls: cleanUrls,
+      },
+      38000,
+      2
+    );
+
+    if (fnErr || !data?.ok || !Array.isArray(data.colors)) {
+      let serverError = data?.error || '';
+      if (!serverError && fnErr?.context && typeof fnErr.context.json === 'function') {
+        try {
+          const errJson = await fnErr.context.json();
+          serverError = errJson?.error || '';
+        } catch {
+          // Ignore malformed error JSON
+        }
+      }
+      return {
+        ok: false,
+        error: serverError || fnErr?.message || 'AI could not separate colors from these photos.',
+      };
+    }
+
+    const colors = normalizeColorOptions(data.colors);
+    return {
+      ok: true,
+      provider: sanitizePlainText(data.provider || 'Gemini Vision Colour AI', 60),
+      hasMultipleColors: Boolean(data.has_multiple_colors) && colors.length >= 2,
+      colors,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach AI color separation service.',
+    };
+  }
+}
+
 export async function invokeLensGroupItems(imageUrls = [], categories = [], { anchors = [] } = {}) {
   if (!supabase) {
     return { ok: false, error: 'Supabase client is not configured.' };
@@ -363,6 +424,7 @@ export async function createCatalogProductRecord(draft) {
         full_description: d.fullDescription || null,
         main_image_url: d.mainImageUrl,
         video_url: d.videoUrl,
+        color_options: d.colorOptions,
         status: d.status,
         is_new_arrival: true,
       })

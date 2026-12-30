@@ -6,6 +6,147 @@ export const STORE_WARRANTY_COPY = '2-year mechanical warranty';
 export const FALLBACK_WATCH_IMAGE = withBase('/products/watch-silver-skeleton.png');
 export const SHOE_SIZE_OPTIONS = ['40/6', '41/7', '42/8', '43/9', '44/10'];
 export const CLOTHING_SIZE_OPTIONS = ['S', 'M', 'L', 'XL', 'XXL'];
+export const COLOR_SWATCH_PRESETS = [
+  { name: 'Black', hex: '#18181B' },
+  { name: 'Ivory White', hex: '#F4EFE6' },
+  { name: 'Maroon Red', hex: '#7C1424' },
+  { name: 'Red', hex: '#B91C1C' },
+  { name: 'Navy Blue', hex: '#1E3A5F' },
+  { name: 'Blue', hex: '#2563EB' },
+  { name: 'Forest Green', hex: '#166534' },
+  { name: 'Gold', hex: '#D4AF37' },
+  { name: 'Rose Gold', hex: '#D98A7B' },
+  { name: 'Silver', hex: '#9CA3AF' },
+  { name: 'Brown', hex: '#78472A' },
+  { name: 'Beige', hex: '#D6C2A3' },
+];
+
+export function normalizeProductColorOptions(
+  rawColors = [],
+  fallbackImage = '',
+  basePrice = 0,
+  baseOriginalPrice = null
+) {
+  if (!Array.isArray(rawColors)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of rawColors) {
+    if (!entry || typeof entry !== 'object') continue;
+    const name = String(entry.name || '').trim();
+    if (!name || name.length < 2) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const hexRaw = String(entry.hex || '').trim();
+    const hex = /^#[0-9a-fA-F]{6}$/i.test(hexRaw) ? hexRaw.toUpperCase() : '#7C1424';
+    const rawList = Array.isArray(entry.image_urls || entry.imageUrls)
+      ? entry.image_urls || entry.imageUrls
+      : [];
+    const primary = String(entry.image_url || entry.imageUrl || entry.image || '').trim();
+    const urls = [];
+    const seenUrls = new Set();
+    for (const candidate of [primary, ...rawList]) {
+      const clean = String(candidate || '').trim();
+      if (clean && !seenUrls.has(clean)) {
+        seenUrls.add(clean);
+        urls.push(clean);
+      }
+    }
+    const heroImage = urls[0] || fallbackImage || FALLBACK_WATCH_IMAGE;
+    const rawPrice = Number(entry.price);
+    const hasCustomPrice = Number.isFinite(rawPrice) && rawPrice > 0;
+    const resolvedPrice = hasCustomPrice ? rawPrice : basePrice;
+
+    const rawOrig = Number(entry.original_price ?? entry.originalPrice);
+    const hasCustomOrig = Number.isFinite(rawOrig) && rawOrig > 0;
+    const resolvedOrig = hasCustomOrig ? rawOrig : baseOriginalPrice;
+    const cleanOrig =
+      resolvedOrig && resolvedOrig > resolvedPrice ? resolvedOrig : null;
+
+    out.push({
+      name,
+      slug: slugifyCategory(name),
+      hex,
+      image: heroImage,
+      images: urls.length > 0 ? urls : [heroImage],
+      price: resolvedPrice,
+      formattedPrice: formatInr(resolvedPrice),
+      originalPrice: cleanOrig,
+      formattedOriginalPrice: cleanOrig ? formatInr(cleanOrig) : null,
+      hasCustomPrice,
+    });
+  }
+  return out;
+}
+
+export function resolveColorGalleryImages(product, activeColor) {
+  const baseImages = Array.isArray(product?.images) && product.images.length > 0
+    ? product.images
+    : product?.image
+    ? [product.image]
+    : [];
+  const colors = Array.isArray(product?.colorOptions) ? product.colorOptions : [];
+  if (!activeColor || colors.length === 0) {
+    return baseImages;
+  }
+
+  const allAssignedUrls = new Set();
+  for (const c of colors) {
+    for (const u of c.images || []) {
+      if (u) allAssignedUrls.add(u);
+    }
+    if (c.image) allAssignedUrls.add(c.image);
+  }
+
+  const colorOwnImages = Array.isArray(activeColor.images) && activeColor.images.length > 0
+    ? activeColor.images
+    : activeColor.image
+    ? [activeColor.image]
+    : [];
+  const sharedExtras = baseImages.filter((u) => u && !allAssignedUrls.has(u));
+  const merged = [];
+  const seen = new Set();
+  for (const u of [...colorOwnImages, ...sharedExtras]) {
+    if (u && !seen.has(u)) {
+      seen.add(u);
+      merged.push(u);
+    }
+  }
+  return merged.length > 0 ? merged : baseImages;
+}
+
+export function findProductVariant(product, { colorSlugOrName = '', sizeOrOptionValue = '' } = {}) {
+  const variants = Array.isArray(product?.variants) ? product.variants : [];
+  if (variants.length === 0) return null;
+
+  const targetColorSlug = colorSlugOrName ? slugifyCategory(colorSlugOrName) : '';
+  const targetSize = String(sizeOrOptionValue || '').trim().toLowerCase();
+
+  const exact = variants.find((v) => {
+    const colorMatches = !targetColorSlug || v.colorSlug === targetColorSlug || slugifyCategory(v.colorName || '') === targetColorSlug;
+    const sizeVal = String(v.optionValue || v.size || '').trim().toLowerCase();
+    const sizeMatches = !targetSize || sizeVal === targetSize;
+    return colorMatches && sizeMatches;
+  });
+  if (exact) return exact;
+
+  if (targetColorSlug) {
+    const byColor = variants.find(
+      (v) => v.colorSlug === targetColorSlug || slugifyCategory(v.colorName || '') === targetColorSlug
+    );
+    if (byColor) return byColor;
+  }
+
+  if (targetSize) {
+    const bySize = variants.find(
+      (v) => String(v.optionValue || v.size || '').trim().toLowerCase() === targetSize
+    );
+    if (bySize) return bySize;
+  }
+
+  return getDefaultVariant(product);
+}
 
 export function isShoeProduct(productOrRow) {
   if (!productOrRow || typeof productOrRow !== 'object') return false;
@@ -214,29 +355,76 @@ export function mapSupabaseProduct(row) {
     categorySlug: row.categories?.slug || '',
     categories: row.categories,
   });
+  const colorOptions = normalizeProductColorOptions(
+    row.color_options,
+    primaryImage,
+    price,
+    originalPrice
+  );
   const prefixSize = /size/i.test(variantLabel);
-  const variants =
-    categoryOptions.length > 0
-      ? categoryOptions.map((opt) => {
-          const cleanOpt = String(opt).trim();
-          const optSlug = slugifyCategory(cleanOpt) || 'opt';
-          const formattedLabel =
-            prefixSize && !/^size\b/i.test(cleanOpt) ? `Size ${cleanOpt}` : cleanOpt;
-          return {
-            id: `${sku}::opt-${optSlug}`,
-            label: formattedLabel,
-            optionValue: cleanOpt,
-            size: cleanOpt,
-            available: isAvailable,
-          };
-        })
-      : [
-          {
-            id: sku,
-            label: buildCleanEditionLabel(row.short_description, 'Standard Edition'),
-            available: isAvailable,
-          },
-        ];
+
+  let variants = [];
+  if (colorOptions.length > 0 && categoryOptions.length > 0) {
+    for (const color of colorOptions) {
+      for (const opt of categoryOptions) {
+        const cleanOpt = String(opt).trim();
+        const optSlug = slugifyCategory(cleanOpt) || 'opt';
+        const formattedSizeLabel =
+          prefixSize && !/^size\b/i.test(cleanOpt) ? `Size ${cleanOpt}` : cleanOpt;
+        variants.push({
+          id: `${sku}::color-${color.slug}::opt-${optSlug}`,
+          label: `${color.name} · ${formattedSizeLabel}`,
+          colorName: color.name,
+          colorSlug: color.slug,
+          colorHex: color.hex,
+          image: color.image,
+          price: color.price,
+          formattedPrice: color.formattedPrice,
+          originalPrice: color.originalPrice,
+          formattedOriginalPrice: color.formattedOriginalPrice,
+          optionValue: cleanOpt,
+          size: cleanOpt,
+          available: isAvailable,
+        });
+      }
+    }
+  } else if (colorOptions.length > 0) {
+    variants = colorOptions.map((color) => ({
+      id: `${sku}::color-${color.slug}`,
+      label: color.name,
+      colorName: color.name,
+      colorSlug: color.slug,
+      colorHex: color.hex,
+      image: color.image,
+      price: color.price,
+      formattedPrice: color.formattedPrice,
+      originalPrice: color.originalPrice,
+      formattedOriginalPrice: color.formattedOriginalPrice,
+      available: isAvailable,
+    }));
+  } else if (categoryOptions.length > 0) {
+    variants = categoryOptions.map((opt) => {
+      const cleanOpt = String(opt).trim();
+      const optSlug = slugifyCategory(cleanOpt) || 'opt';
+      const formattedLabel =
+        prefixSize && !/^size\b/i.test(cleanOpt) ? `Size ${cleanOpt}` : cleanOpt;
+      return {
+        id: `${sku}::opt-${optSlug}`,
+        label: formattedLabel,
+        optionValue: cleanOpt,
+        size: cleanOpt,
+        available: isAvailable,
+      };
+    });
+  } else {
+    variants = [
+      {
+        id: sku,
+        label: buildCleanEditionLabel(row.short_description, 'Standard Edition'),
+        available: isAvailable,
+      },
+    ];
+  }
 
   return {
     id: String(row.id),
@@ -251,7 +439,9 @@ export function mapSupabaseProduct(row) {
     categorySlug: String(row.categories?.slug || '').trim() || slugifyCategory(categoryName),
     isShoe: shoeItem,
     isClothing: clothingItem,
-    variantLabel: variantLabel || 'Edition / Details',
+    variantLabel: variantLabel || (colorOptions.length > 0 && categoryOptions.length === 0 ? 'Colour' : 'Edition / Details'),
+    sizeOptions: categoryOptions,
+    colorOptions,
     price,
     originalPrice,
     formattedPrice: formatInr(price),

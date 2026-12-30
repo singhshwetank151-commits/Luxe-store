@@ -1,20 +1,23 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
   Bell,
-  Images,
   Minus,
-  Play,
   Plus,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { openCookieSettingsModal } from '../lib/cookies';
+import { ProductCardColorSwatches } from './ColorSwatches';
 import { SocialIcons } from './SocialIcons';
 import { GradientRing3D } from './GradientRing3D';
 import { CATEGORY_EDITORIAL_IMAGES } from '../data/categoryCovers';
-import { extractCategorySummaries, FALLBACK_WATCH_IMAGE } from '../data/catalog';
+import {
+  extractCategorySummaries,
+  FALLBACK_WATCH_IMAGE,
+  findProductVariant,
+} from '../data/catalog';
 import { getDiscountPercent } from '../lib/inventorySummary';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { withBase } from '../lib/basePath';
@@ -36,30 +39,36 @@ export function Hero() {
 
   const categories = useMemo(() => extractCategorySummaries(products), [products]);
   const featuredProducts = useMemo(() => products.slice(0, 8), [products]);
+  const [selectedColorByProd, setSelectedColorByProd] = useState({});
 
-  const cartEntryByProductId = useMemo(() => {
-    const map = new Map();
-    for (const entry of items) {
-      if (!map.has(entry.productId)) {
-        map.set(entry.productId, entry);
-      }
+  const getProductCartEntry = (product, activeColor) => {
+    const targetVariant = activeColor
+      ? findProductVariant(product, { colorSlugOrName: activeColor.slug })
+      : null;
+    if (targetVariant) {
+      const exact = items.find(
+        (entry) => entry.productId === product.id && entry.variantId === targetVariant.id
+      );
+      if (exact) return exact;
     }
-    return map;
-  }, [items]);
-
-  const handleQuickAdd = (e, product) => {
-    e.stopPropagation();
-    addToCart(product.id);
+    return items.find((entry) => entry.productId === product.id) || null;
   };
 
-  const handleQuickDecrement = (e, product) => {
+  const handleQuickAdd = (e, product, activeColor) => {
     e.stopPropagation();
-    const existing = cartEntryByProductId.get(product.id);
+    const targetVariant = activeColor
+      ? findProductVariant(product, { colorSlugOrName: activeColor.slug })
+      : null;
+    addToCart(product.id, targetVariant?.id);
+  };
+
+  const handleQuickDecrement = (e, product, existing) => {
+    e.stopPropagation();
     if (!existing) return;
     if (existing.quantity <= 1) {
       removeFromCart(existing.productId, existing.variantId);
     } else {
-      updateQuantity(existing.productId, existing.variantId, existing.quantity - 1);
+      updateQuantity(existing.productId, existing.variantId, -1);
     }
   };
 
@@ -69,7 +78,7 @@ export function Hero() {
         <div className="hero-grid">
           {/* Left Brand Copy & CTA */}
           <section className="hero-left">
-            <p className="hero-eyebrow">Curated luxury departments</p>
+            <p className="hero-eyebrow">Six curated departments</p>
             <h1 className="hero-title">
               <span>Luxe</span>
               <span>Store</span>
@@ -124,7 +133,7 @@ export function Hero() {
           <div className="home-band-inner">
             <header className="home-band-head">
               <div>
-                <span className="home-band-eyebrow">Curated departments</span>
+                <span className="home-band-eyebrow">Browse by department</span>
                 <h2 id="home-dept-title" className="home-band-title">
                   Shop by category
                 </h2>
@@ -161,9 +170,6 @@ export function Hero() {
                       onClick={() => navigate(`/collection/${encodeURIComponent(cat.slug)}`)}
                     >
                       <div className="home-dept-media">
-                        <span className="home-count-badge">
-                          {cat.count} {cat.count === 1 ? 'item' : 'items'}
-                        </span>
                         <img
                           src={CATEGORY_EDITORIAL_IMAGES[cat.slug] || cat.coverImage}
                           alt={cat.name}
@@ -181,6 +187,7 @@ export function Hero() {
                           {cat.formattedMinPrice
                             ? `From ${cat.formattedMinPrice}`
                             : 'Curated selection'}
+                          {` · ${cat.count} ${cat.count === 1 ? 'item' : 'items'}`}
                         </p>
                       </div>
                     </button>
@@ -215,41 +222,37 @@ export function Hero() {
 
             <div className="home-arrivals-grid">
               {featuredProducts.map((product) => {
-                const cartEntry = cartEntryByProductId.get(product.id);
+                const colorOpts = product.colorOptions || [];
+                const activeColor =
+                  (selectedColorByProd[product.id] &&
+                    colorOpts.find((c) => c.slug === selectedColorByProd[product.id])) ||
+                  colorOpts[0] ||
+                  null;
+                const cartEntry = getProductCartEntry(product, activeColor);
                 const qtyInCart = cartEntry?.quantity || 0;
                 const photoCount = Array.isArray(product.images) ? product.images.length : 1;
-                const discountPct = getDiscountPercent(product.price, product.originalPrice);
+                const activePrice = activeColor?.price ?? product.price;
+                const activeFormattedPrice = activeColor?.formattedPrice || product.formattedPrice;
+                const activeOrigPrice = activeColor ? activeColor.originalPrice : product.originalPrice;
+                const activeFormattedOrig = activeColor
+                  ? activeColor.formattedOriginalPrice
+                  : product.formattedOriginalPrice;
+                const discountPct = getDiscountPercent(activePrice, activeOrigPrice);
+                const cardImage = activeColor?.image || product.image || FALLBACK_WATCH_IMAGE;
 
                 return (
                   <article
                     key={product.id}
                     className="home-prod-card"
-                    onClick={() => navigate(`/product/${encodeURIComponent(product.id)}`)}
+                    onClick={() =>
+                      navigate(
+                        `/product/${encodeURIComponent(product.id)}${
+                          activeColor ? `?color=${encodeURIComponent(activeColor.slug)}` : ''
+                        }`
+                      )
+                    }
                   >
                     <div className="home-prod-media">
-                      {(photoCount > 1 || product.videoUrl || discountPct > 0) && (
-                        <span className="home-prod-media-pill">
-                          {discountPct > 0 ? (
-                            <span>{discountPct}% off</span>
-                          ) : (
-                            <>
-                              {photoCount > 1 && (
-                                <>
-                                  <Images size={11} strokeWidth={1.5} />
-                                  <span>{photoCount}</span>
-                                </>
-                              )}
-                              {product.videoUrl && (
-                                <>
-                                  <Play size={10} strokeWidth={1.5} />
-                                  <span>Video</span>
-                                </>
-                              )}
-                            </>
-                          )}
-                        </span>
-                      )}
-
                       {qtyInCart > 0 ? (
                         <div
                           className="home-prod-qty"
@@ -265,7 +268,7 @@ export function Hero() {
                                 ? `Remove ${product.title} from bag`
                                 : `Decrease ${product.title} quantity`
                             }
-                            onClick={(e) => handleQuickDecrement(e, product)}
+                            onClick={(e) => handleQuickDecrement(e, product, cartEntry)}
                           >
                             {qtyInCart <= 1 ? (
                               <Trash2 size={13} strokeWidth={1.5} />
@@ -278,7 +281,7 @@ export function Hero() {
                             type="button"
                             className="home-prod-qty-btn"
                             aria-label={`Increase ${product.title} quantity`}
-                            onClick={(e) => handleQuickAdd(e, product)}
+                            onClick={(e) => handleQuickAdd(e, product, activeColor)}
                           >
                             <Plus size={13} strokeWidth={1.5} />
                           </button>
@@ -288,14 +291,14 @@ export function Hero() {
                           type="button"
                           className="home-prod-add-btn"
                           aria-label={`Add ${product.title} to bag`}
-                          onClick={(e) => handleQuickAdd(e, product)}
+                          onClick={(e) => handleQuickAdd(e, product, activeColor)}
                         >
                           <Plus size={16} strokeWidth={1.5} />
                         </button>
                       )}
 
                       <img
-                        src={product.image || FALLBACK_WATCH_IMAGE}
+                        src={cardImage}
                         alt={product.title}
                         className="home-prod-img"
                         loading="lazy"
@@ -304,15 +307,28 @@ export function Hero() {
                     </div>
 
                     <div className="home-prod-body">
+                      <ProductCardColorSwatches
+                        colors={colorOpts}
+                        activeColor={activeColor}
+                        productTitle={product.title}
+                        onSelectColor={(slug) =>
+                          setSelectedColorByProd((prev) => ({ ...prev, [product.id]: slug }))
+                        }
+                      />
                       <span className="home-prod-meta">
                         {product.brand} · {product.category}
+                        {photoCount > 1 ? ` · ${photoCount} photos` : ''}
+                        {product.videoUrl ? ' · Video' : ''}
                       </span>
                       <h3 className="home-prod-title">{product.title}</h3>
                       <div className="home-prod-foot">
                         <div className="home-prod-pricing">
-                          <span className="home-prod-price">{product.formattedPrice}</span>
-                          {product.formattedOriginalPrice && (
-                            <span className="home-prod-orig">{product.formattedOriginalPrice}</span>
+                          <span className="home-prod-price">{activeFormattedPrice}</span>
+                          {activeFormattedOrig && (
+                            <span className="home-prod-orig">{activeFormattedOrig}</span>
+                          )}
+                          {discountPct > 0 && (
+                            <span className="home-prod-off">{discountPct}% off</span>
                           )}
                         </div>
                         <ArrowUpRight size={15} strokeWidth={1.5} className="home-prod-arrow" />

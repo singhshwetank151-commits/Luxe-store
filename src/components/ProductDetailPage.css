@@ -521,8 +521,8 @@
 
 .pdp-spec-tile {
   min-width: 0;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 12px;
+  border-radius: var(--radius-control);
   background-color: var(--surface-deep);
   border: 1px solid var(--border-hairline);
 }
@@ -582,8 +582,10 @@
   }
 
   .pdp-title {
+    font-family: var(--font-sans);
+    font-weight: 600;
     font-size: 20px;
-    line-height: 1.24;
+    line-height: 1.28;
     margin-bottom: 10px;
   }
 

@@ -87,9 +87,6 @@ export function CategoriesPage() {
                   onClick={() => navigate(`/collection/${encodeURIComponent(cat.slug)}`)}
                 >
                   <div className="cat-media">
-                    <span className="cat-count-badge">
-                      {cat.count} {cat.count === 1 ? 'item' : 'items'}
-                    </span>
                     <img
                       src={CATEGORY_EDITORIAL_IMAGES[cat.slug] || cat.coverImage}
                       alt={cat.name}
@@ -103,11 +100,12 @@ export function CategoriesPage() {
                     <div className="cat-body-top">
                       <h2 className="cat-name">{cat.name}</h2>
                       <span className="cat-arrow" aria-hidden="true">
-                        <ArrowUpRight size={17} strokeWidth={1.6} />
+                        <ArrowUpRight size={16} strokeWidth={1.5} />
                       </span>
                     </div>
                     <p className="cat-meta">
                       {cat.formattedMinPrice ? `From ${cat.formattedMinPrice}` : 'Curated selection'}
+                      {` · ${cat.count} ${cat.count === 1 ? 'item' : 'items'}`}
                       {cat.brandsPreview.length > 0
                         ? ` · ${cat.brandsPreview.join(', ')}`
                         : ''}

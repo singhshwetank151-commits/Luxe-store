@@ -90,6 +90,7 @@ export function createBatchQueueEntry({
     fullDescription: '',
     specsText: '',
     imageUrls: Array.isArray(imageUrls) ? [...imageUrls] : [],
+    colorOptions: [],
     videoUrl: String(videoUrl || '').trim(),
     status: 'active',
     postToDiscord: Boolean(postToDiscord),
@@ -135,6 +136,18 @@ export function applyAutofillToQueueEntry(entry, ai) {
   };
 }
 
+export function applyColorSeparationToQueueEntry(entry, colorResult) {
+  if (!entry) return entry;
+  const detected = Array.isArray(colorResult?.colors) ? colorResult.colors : [];
+  if (colorResult?.hasMultipleColors && detected.length >= 2) {
+    return {
+      ...entry,
+      colorOptions: detected,
+    };
+  }
+  return entry;
+}
+
 export function normalizeLoadedBatchQueue(rawEntries = []) {
   if (!Array.isArray(rawEntries)) return [];
   return rawEntries
@@ -150,6 +163,7 @@ export function normalizeLoadedBatchQueue(rawEntries = []) {
     .slice(0, 250)
     .map((item) => ({
       ...item,
+      colorOptions: Array.isArray(item.colorOptions) ? item.colorOptions : [],
       aiStatus: item.aiStatus === 'analyzing' ? 'queued' : item.aiStatus || 'queued',
       publishStatus: item.publishStatus === 'publishing' ? 'draft' : item.publishStatus || 'draft',
     }));

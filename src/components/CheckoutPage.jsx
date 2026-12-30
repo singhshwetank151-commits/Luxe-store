@@ -279,6 +279,7 @@ function ScopedCheckoutPage({ user, isAuthenticated }) {
             product_id: item.productId,
             quantity: item.quantity,
             variant_label: item.variantLabel || null,
+            color_name: item.colorName || null,
           })),
           p_delivery_address: {
             full_name: validation.customer.fullName,

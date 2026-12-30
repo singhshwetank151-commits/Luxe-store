@@ -120,9 +120,9 @@
   border: none;
   padding: 0;
   color: var(--text-primary);
-  font-family: var(--font-serif);
-  font-size: 18px;
-  font-weight: 400;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
   transition: opacity 160ms var(--ease-out);
@@ -250,8 +250,8 @@
 }
 
 .cp-summary-heading {
-  font-family: var(--font-serif);
-  font-weight: 400;
+  font-family: var(--font-sans);
+  font-weight: 600;
   font-size: 18px;
   margin-bottom: 20px;
 }
@@ -634,4 +634,12 @@
     min-height: 44px;
     font-size: 16px;
   }
+}
+
+.cp-item-size-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 4px;
 }

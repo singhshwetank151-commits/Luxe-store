@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Minus, Play, Plus, ShoppingBag, Trash2 } from 'lucide-react';
-import { FALLBACK_WATCH_IMAGE, getDefaultVariant, getProductById } from '../data/catalog';
+import {
+  FALLBACK_WATCH_IMAGE,
+  findProductVariant,
+  getDefaultVariant,
+  getProductById,
+  resolveColorGalleryImages,
+} from '../data/catalog';
 import { getDiscountPercent } from '../lib/inventorySummary';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { flushProductViewDuration, trackProductEvent } from '../lib/analytics';
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
+import { ProductColorSelector } from './ColorSwatches';
 import { ProductVideoPlayer } from './ProductVideoPlayer';
 import { ProductDetailSkeleton } from './PageSkeleton';
 import './ProductDetailPage.css';
@@ -28,16 +35,68 @@ export function ProductDetailPage({ productId }) {
   const { items, addToCart, updateQuantity, removeFromCart } = useCart();
 
   const defaultVariant = getDefaultVariant(product);
+  const colorOptions = useMemo(() => product?.colorOptions || [], [product?.colorOptions]);
+  const sizeOptions = useMemo(() => product?.sizeOptions || [], [product?.sizeOptions]);
+  const initialQueryColor = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return new URLSearchParams(window.location.search).get('color') || '';
+    } catch {
+      return '';
+    }
+  }, [productId]);
+
+  const [selectedColorSlug, setSelectedColorSlug] = useState('');
+  const [selectedSizeValue, setSelectedSizeValue] = useState('');
   const [selectedVariantId, setSelectedVariantId] = useState(defaultVariant?.id || '');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [added, setAdded] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const trackedSlidesRef = useRef(new Set());
 
-  const activeVariantId =
-    (product?.variants?.some((v) => v.id === selectedVariantId) ? selectedVariantId : '') ||
-    defaultVariant?.id ||
-    '';
+  const activeColor = useMemo(() => {
+    if (colorOptions.length === 0) return null;
+    const picked = selectedColorSlug || initialQueryColor;
+    if (picked) {
+      const matched = colorOptions.find(
+        (c) => c.slug === picked || c.name.toLowerCase() === picked.toLowerCase()
+      );
+      if (matched) return matched;
+    }
+    return colorOptions[0];
+  }, [colorOptions, selectedColorSlug, initialQueryColor]);
+
+  const activeSizeValue = useMemo(() => {
+    if (sizeOptions.length === 0) return '';
+    if (selectedSizeValue && sizeOptions.includes(selectedSizeValue)) {
+      return selectedSizeValue;
+    }
+    return defaultVariant?.optionValue || defaultVariant?.size || sizeOptions[0] || '';
+  }, [sizeOptions, selectedSizeValue, defaultVariant?.optionValue, defaultVariant?.size]);
+
+  const activeVariantId = useMemo(() => {
+    if (!product) return '';
+    if (colorOptions.length > 0 || sizeOptions.length > 0) {
+      const resolved = findProductVariant(product, {
+        colorSlugOrName: activeColor?.slug || '',
+        sizeOrOptionValue: activeSizeValue,
+      });
+      if (resolved?.id) return resolved.id;
+    }
+    return (
+      (product?.variants?.some((v) => v.id === selectedVariantId) ? selectedVariantId : '') ||
+      defaultVariant?.id ||
+      ''
+    );
+  }, [
+    product,
+    colorOptions.length,
+    sizeOptions.length,
+    activeColor?.slug,
+    activeSizeValue,
+    selectedVariantId,
+    defaultVariant?.id,
+  ]);
   const cartEntry = useMemo(
     () =>
       product
@@ -125,11 +184,8 @@ export function ProductDetailPage({ productId }) {
 
   const galleryImages = useMemo(() => {
     if (!product) return [];
-    if (Array.isArray(product.images) && product.images.length > 0) {
-      return product.images;
-    }
-    return product.image ? [product.image] : [];
-  }, [product]);
+    return resolveColorGalleryImages(product, activeColor);
+  }, [product, activeColor]);
 
   const mediaSlides = useMemo(() => {
     const slides = galleryImages.map((url) => ({ type: 'image', url }));
@@ -351,13 +407,25 @@ export function ProductDetailPage({ productId }) {
             <div className="pdp-top-meta">
               <span className="pdp-category">{product.subtitle || product.category}</span>
               <div className="pdp-price-wrap">
-                <p className="pdp-price">{product.formattedPrice}</p>
-                {product.formattedOriginalPrice && (
+                <p className="pdp-price">
+                  {activeColor?.formattedPrice || product.formattedPrice}
+                </p>
+                {(activeColor ? activeColor.formattedOriginalPrice : product.formattedOriginalPrice) && (
                   <>
-                    <span className="pdp-orig-price">{product.formattedOriginalPrice}</span>
-                    {getDiscountPercent(product.price, product.originalPrice) > 0 && (
+                    <span className="pdp-orig-price">
+                      {activeColor ? activeColor.formattedOriginalPrice : product.formattedOriginalPrice}
+                    </span>
+                    {getDiscountPercent(
+                      activeColor?.price ?? product.price,
+                      activeColor ? activeColor.originalPrice : product.originalPrice
+                    ) > 0 && (
                       <span className="pdp-discount-pill">
-                        Save {getDiscountPercent(product.price, product.originalPrice)}%
+                        Save{' '}
+                        {getDiscountPercent(
+                          activeColor?.price ?? product.price,
+                          activeColor ? activeColor.originalPrice : product.originalPrice
+                        )}
+                        %
                       </span>
                     )}
                   </>
@@ -396,7 +464,42 @@ export function ProductDetailPage({ productId }) {
               )}
             </div>
 
-            {product.variants?.length > 0 && (
+            <ProductColorSelector
+              colors={colorOptions}
+              activeColor={activeColor}
+              onSelectColor={(slug) => {
+                setSelectedColorSlug(slug);
+                setActiveImageIndex(0);
+              }}
+              onImageError={handleWatchImgError}
+            />
+
+            {sizeOptions.length > 0 ? (
+              <div className="pdp-variants">
+                <span className="pdp-label">
+                  {product.variantLabel || (product.isShoe ? 'Select Size (EU / UK)' : 'Select Size')}
+                  {activeSizeValue ? `: ${activeSizeValue}` : ''}
+                </span>
+                <div
+                  className="pdp-variant-list"
+                  role="radiogroup"
+                  aria-label={product.variantLabel || 'Product options'}
+                >
+                  {sizeOptions.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      role="radio"
+                      aria-checked={activeSizeValue === opt}
+                      className={`pdp-variant-btn ${activeSizeValue === opt ? 'is-selected' : ''}`}
+                      onClick={() => setSelectedSizeValue(opt)}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : colorOptions.length === 0 && product.variants?.length > 0 ? (
               <div className="pdp-variants">
                 <span className="pdp-label">
                   {product.variantLabel || (product.isShoe ? 'Select Size (EU / UK)' : 'Edition / Details')}
@@ -420,7 +523,7 @@ export function ProductDetailPage({ productId }) {
                   ))}
                 </div>
               </div>
-            )}
+            ) : null}
 
             <div className="pdp-actions">
               <button type="button" className="pdp-buy-btn" onClick={handleBuyNow}>

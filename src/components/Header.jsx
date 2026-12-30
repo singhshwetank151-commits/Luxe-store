@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CircleUserRound,
   ShoppingBasket,
+  Headphones,
   Home,
   LayoutGrid,
   Search,
@@ -333,6 +334,17 @@ export function Header() {
                   <span>Admin</span>
                 </button>
               )}
+
+              <a
+                href="https://wa.me/919194125878?text=Hi%20Luxe%20Store%20Support%2C%20I%20need%20help"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mobile-nav-item"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <Headphones size={16} strokeWidth={1.5} />
+                <span>Concierge support</span>
+              </a>
             </nav>
 
             <div className="mobile-nav-foot">

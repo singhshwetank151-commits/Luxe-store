@@ -262,6 +262,12 @@ export function sanitizeCartItems(rawItems, lookupProduct = getProductById) {
     const rawQty = Number(entry.quantity);
     if (!Number.isInteger(rawQty) || rawQty < 1) continue;
 
+    const unitPrice = Number.isFinite(Number(variant.price)) && Number(variant.price) > 0
+      ? Number(variant.price)
+      : product.price;
+    const formattedPrice = variant.formattedPrice || product.formattedPrice;
+    const unitImage = variant.image || product.image;
+
     const key = `${product.id}::${variant.id}`;
     const existing = deduped.get(key);
     const nextQty = Math.min(MAX_ITEM_QUANTITY, (existing?.quantity || 0) + rawQty);
@@ -270,10 +276,12 @@ export function sanitizeCartItems(rawItems, lookupProduct = getProductById) {
       productId: product.id,
       variantId: variant.id,
       variantLabel: variant.label,
+      colorName: variant.colorName || null,
+      colorHex: variant.colorHex || null,
       title: product.title,
-      price: product.price,
-      formattedPrice: product.formattedPrice,
-      image: product.image,
+      price: unitPrice,
+      formattedPrice,
+      image: unitImage,
       quantity: nextQty,
     });
   }
@@ -328,15 +336,21 @@ export function calculateAuthoritativeCartTotals(rawItems, lookupProduct = getPr
       };
     }
 
+    const unitPrice = Number.isFinite(Number(variant.price)) && Number(variant.price) > 0
+      ? Number(variant.price)
+      : product.price;
+    const formattedPrice = variant.formattedPrice || product.formattedPrice;
+    const unitImage = variant.image || product.image;
+
     // Reject client-side price tampering if caller passed a mismatched price
-    if (entry.price !== undefined && Number(entry.price) !== product.price) {
+    if (entry.price !== undefined && Number(entry.price) !== unitPrice) {
       return {
         ok: false,
         error: `Price mismatch detected for ${product.title}. Please refresh your basket.`,
       };
     }
 
-    const lineTotal = Math.round(product.price * qty * 100) / 100;
+    const lineTotal = Math.round(unitPrice * qty * 100) / 100;
     subtotal = Math.round((subtotal + lineTotal) * 100) / 100;
     itemCount += qty;
 
@@ -344,10 +358,12 @@ export function calculateAuthoritativeCartTotals(rawItems, lookupProduct = getPr
       productId: product.id,
       variantId: variant.id,
       variantLabel: variant.label,
+      colorName: variant.colorName || null,
+      colorHex: variant.colorHex || null,
       title: product.title,
-      price: product.price,
-      formattedPrice: product.formattedPrice,
-      image: product.image,
+      price: unitPrice,
+      formattedPrice,
+      image: unitImage,
       quantity: qty,
       lineTotal,
     });
@@ -609,6 +625,98 @@ export function slugifyProductName(value) {
 
 export const MAX_PRODUCT_IMAGES = 20;
 
+const HEX_FALLBACK_LIST = [
+  [/black|noir|obsidian|onyx|charcoal|jet/i, '#18181B'],
+  [/white|ivory|cream|pearl|off[\s-]?white|snow/i, '#F4EFE6'],
+  [/maroon|burgundy|wine|oxblood|crimson/i, '#7C1424'],
+  [/red|ruby|scarlet|cherry/i, '#B91C1C'],
+  [/navy|midnight/i, '#1E3A5F'],
+  [/blue|cobalt|azure|sapphire|teal|cyan/i, '#2563EB'],
+  [/green|emerald|olive|forest|sage|mint/i, '#166534'],
+  [/gold|champagne|brass/i, '#D4AF37'],
+  [/rose\s*gold|copper|peach|blush|pink/i, '#D98A7B'],
+  [/silver|steel|grey|gray|platinum|titanium/i, '#9CA3AF'],
+  [/brown|tan|camel|cognac|chocolate|coffee|leather/i, '#78472A'],
+  [/beige|taupe|sand|khaki|nude/i, '#D6C2A3'],
+  [/yellow|mustard|amber/i, '#CA8A04'],
+  [/purple|violet|plum|lavender/i, '#6D28D9'],
+  [/orange|coral|rust|terracotta/i, '#C2410C'],
+];
+
+export function normalizeHexSwatch(rawHex, fallbackName = '') {
+  const s = String(rawHex ?? '').trim();
+  const match = s.match(/^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/);
+  if (match) {
+    const body = match[1];
+    if (body.length === 3) {
+      return `#${body[0]}${body[0]}${body[1]}${body[1]}${body[2]}${body[2]}`.toUpperCase();
+    }
+    return `#${body.toUpperCase()}`;
+  }
+  for (const [pattern, hex] of HEX_FALLBACK_LIST) {
+    if (pattern.test(String(fallbackName || ''))) return hex;
+  }
+  return '#7C1424';
+}
+
+export function normalizeColorOptions(rawColors) {
+  if (!Array.isArray(rawColors)) return [];
+  const seenNames = new Set();
+  const normalized = [];
+
+  for (const entry of rawColors) {
+    if (!entry || typeof entry !== 'object') continue;
+    const cleanName = sanitizePlainText(entry.name || '', 40);
+    if (!cleanName || cleanName.length < 2) continue;
+    const key = cleanName.toLowerCase();
+    if (seenNames.has(key)) continue;
+
+    const rawList = Array.isArray(entry.image_urls || entry.imageUrls)
+      ? entry.image_urls || entry.imageUrls
+      : [];
+    const primaryCandidate = String(entry.image_url || entry.imageUrl || entry.image || '').trim();
+    const cleanUrls = [];
+    const seenUrls = new Set();
+
+    for (const candidate of [primaryCandidate, ...rawList]) {
+      const trimmed = String(candidate || '').trim().slice(0, 500);
+      if (!trimmed || seenUrls.has(trimmed) || !isSafeAssetImageUrl(trimmed)) continue;
+      seenUrls.add(trimmed);
+      cleanUrls.push(trimmed);
+      if (cleanUrls.length >= 10) break;
+    }
+
+    const rawPrice = entry.price;
+    const hasPrice = rawPrice !== '' && rawPrice !== null && rawPrice !== undefined;
+    const parsedPrice = hasPrice ? Number(rawPrice) : null;
+    const validPrice =
+      parsedPrice !== null && Number.isFinite(parsedPrice) && parsedPrice > 0 && parsedPrice <= 100000000
+        ? Math.round(parsedPrice * 100) / 100
+        : null;
+
+    const rawOrig = entry.original_price ?? entry.originalPrice;
+    const hasOrig = rawOrig !== '' && rawOrig !== null && rawOrig !== undefined;
+    const parsedOrig = hasOrig ? Number(rawOrig) : null;
+    const validOrig =
+      parsedOrig !== null && Number.isFinite(parsedOrig) && parsedOrig > 0 && parsedOrig <= 100000000
+        ? Math.round(parsedOrig * 100) / 100
+        : null;
+
+    seenNames.add(key);
+    normalized.push({
+      name: cleanName,
+      hex: normalizeHexSwatch(entry.hex, cleanName),
+      image_url: cleanUrls[0] || '',
+      image_urls: cleanUrls,
+      price: validPrice,
+      original_price: validOrig,
+    });
+    if (normalized.length >= 12) break;
+  }
+
+  return normalized;
+}
+
 export function validateProductInput({
   name,
   brand,
@@ -624,6 +732,7 @@ export function validateProductInput({
   videoUrl,
   status,
   specsText,
+  colorOptions,
 }) {
   const cleanName = sanitizePlainText(name, 120);
   const cleanBrand = sanitizePlainText(brand || 'Luxe Store', 60) || 'Luxe Store';
@@ -700,6 +809,8 @@ export function validateProductInput({
     .filter(Boolean)
     .slice(0, 18);
 
+  const normalizedColors = normalizeColorOptions(colorOptions);
+
   return {
     ok: true,
     data: {
@@ -717,6 +828,7 @@ export function validateProductInput({
       videoUrl: cleanVideoUrl || null,
       status: cleanStatus,
       specs,
+      colorOptions: normalizedColors,
     },
   };
 }

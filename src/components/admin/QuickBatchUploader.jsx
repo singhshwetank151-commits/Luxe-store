@@ -21,6 +21,7 @@ import {
   MAX_PRODUCT_IMAGES,
 } from '../../lib/security';
 import {
+  applyColorSeparationToQueueEntry,
   buildAutoGroupedQueuePlan,
   computeSuggestedMrp,
   createBatchQueueEntry,
@@ -35,6 +36,7 @@ import {
 import {
   createCatalogProductRecord,
   invokeLensGroupItems,
+  invokeLensSeparateColors,
   uploadProductImagesToStorage,
   uploadProductVideoToStorage,
 } from '../../lib/adminCatalogActions';
@@ -488,6 +490,7 @@ export function QuickBatchUploader({
       shortDescription: item.shortDescription,
       fullDescription: item.fullDescription,
       imageUrls: item.imageUrls,
+      colorOptions: item.colorOptions || [],
       videoUrl: item.videoUrl,
       status: item.status || 'active',
       specsText: item.specsText,
@@ -839,6 +842,20 @@ export function QuickBatchUploader({
                       {item.imageUrls.length > 1 && (
                         <span>· {item.imageUrls.length} photos</span>
                       )}
+                      {Array.isArray(item.colorOptions) && item.colorOptions.length > 1 && (
+                        <span className="adm-min-color-summary">
+                          ·{' '}
+                          {item.colorOptions.slice(0, 5).map((c, idx) => (
+                            <span
+                              key={`${c.name}-${idx}`}
+                              className="adm-swatch-dot"
+                              style={{ backgroundColor: c.hex || '#7C1424' }}
+                              title={c.name}
+                            />
+                          ))}
+                          <span>{item.colorOptions.length} colours</span>
+                        </span>
+                      )}
                       {item.videoUrl && <span>· Video</span>}
                       {item.aiStatus === 'analyzing' && (
                         <span>
@@ -1009,6 +1026,77 @@ export function QuickBatchUploader({
                         ))}
                       </div>
                     </div>
+
+                    {item.imageUrls.length > 1 && (
+                      <div className="adm-min-drawer-colors">
+                        <div className="adm-min-drawer-colors-head">
+                          <span>
+                            Detected colours ({(item.colorOptions || []).length})
+                          </span>
+                          {!isPublished && (
+                            <button
+                              type="button"
+                              className="adm-min-link-btn"
+                              onClick={async () => {
+                                setUploadStatusText(`Separating colours for #${item.itemNumber}...`);
+                                try {
+                                  const colorRes = await invokeLensSeparateColors(item.imageUrls);
+                                  if (colorRes.ok && colorRes.colors.length >= 2) {
+                                    updateQueueItem(
+                                      item.queueId,
+                                      applyColorSeparationToQueueEntry(item, colorRes)
+                                    );
+                                    setFeedback({
+                                      type: 'success',
+                                      text: `Separated ${colorRes.colors.length} colours for #${item.itemNumber}.`,
+                                    });
+                                  } else {
+                                    setFeedback({
+                                      type: colorRes.ok ? 'info' : 'error',
+                                      text:
+                                        colorRes.error ||
+                                        'AI found only 1 colourway across these photos.',
+                                    });
+                                  }
+                                } finally {
+                                  setUploadStatusText('');
+                                }
+                              }}
+                            >
+                              Separate colours with AI
+                            </button>
+                          )}
+                        </div>
+                        {Array.isArray(item.colorOptions) && item.colorOptions.length > 0 && (
+                          <div className="adm-min-color-chips">
+                            {item.colorOptions.map((c, idx) => (
+                              <span key={`${c.name}-${idx}`} className="adm-min-color-chip">
+                                <span
+                                  className="adm-swatch-dot"
+                                  style={{ backgroundColor: c.hex || '#7C1424' }}
+                                />
+                                <span>{c.name}</span>
+                                {!isPublished && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${c.name}`}
+                                    onClick={() =>
+                                      updateQueueItem(item.queueId, {
+                                        colorOptions: item.colorOptions.filter(
+                                          (_, i) => i !== idx
+                                        ),
+                                      })
+                                    }
+                                  >
+                                    <X size={10} />
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="adm-product-form-grid">
                       <label className="adm-field">

@@ -9,7 +9,6 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
-  Images,
   Play,
   Search,
   X,
@@ -20,9 +19,11 @@ import {
   extractBrandOptions,
   extractCategoryOptions,
   filterCatalogProducts,
+  findProductVariant,
   getDefaultVariant,
   getProductById,
   resolveCategoryNameBySlug,
+  resolveColorGalleryImages,
   slugifyCategory,
 } from '../data/catalog';
 import { MAX_SEARCH_QUERY_LENGTH, sanitizeSearchQuery, searchCatalogProducts } from '../lib/search';
@@ -30,6 +31,7 @@ import { trackJourneyEvent, trackProductEvent } from '../lib/analytics';
 import { getDiscountPercent } from '../lib/inventorySummary';
 import { useCart, useCatalog, useRouter } from '../context/storeHooks';
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe';
+import { ProductCardColorSwatches, ProductColorSelector } from './ColorSwatches';
 import { ProductVideoPlayer } from './ProductVideoPlayer';
 import { CollectionSkeleton } from './PageSkeleton';
 import './RunwayLookbook.css';
@@ -112,6 +114,7 @@ export function RunwayLookbook({
   const [sortBy, setSortBy] = useState('featured');
   const [searchQuery, setSearchQuery] = useState(() => sanitizeSearchQuery(initialSearchQuery));
   const [mobileVisibleCount, setMobileVisibleCount] = useState(MOBILE_PAGE_SIZE);
+  const [cardColorByProdId, setCardColorByProdId] = useState({});
 
   const resolvedInitialCategory = useMemo(
     () => resolveCategoryNameBySlug(catalogProducts, initialCategorySlug),
@@ -347,14 +350,51 @@ export function RunwayLookbook({
   const featuredProduct = activeLook
     ? productLookup.get(activeLook.productIds[0]) || getProductById(activeLook.productIds[0])
     : null;
+  const [stageSelectedColorByProd, setStageSelectedColorByProd] = useState({});
+  const [stageSelectedSizeByProd, setStageSelectedSizeByProd] = useState({});
   const [stageSelectedVariantId, setStageSelectedVariantId] = useState('');
   const defaultStageVariant = getDefaultVariant(featuredProduct);
-  const activeStageVariantId =
-    (featuredProduct?.variants?.some((v) => v.id === stageSelectedVariantId)
-      ? stageSelectedVariantId
-      : '') ||
-    defaultStageVariant?.id ||
-    '';
+  const stageColorOptions = featuredProduct?.colorOptions || [];
+  const stageSizeOptions = featuredProduct?.sizeOptions || [];
+  const activeStageColor = useMemo(() => {
+    if (stageColorOptions.length === 0) return null;
+    const saved = featuredProduct ? stageSelectedColorByProd[featuredProduct.id] : '';
+    return (
+      (saved && stageColorOptions.find((c) => c.slug === saved)) ||
+      stageColorOptions[0]
+    );
+  }, [stageColorOptions, featuredProduct, stageSelectedColorByProd]);
+  const activeStageSize = useMemo(() => {
+    if (stageSizeOptions.length === 0) return '';
+    const saved = featuredProduct ? stageSelectedSizeByProd[featuredProduct.id] : '';
+    if (saved && stageSizeOptions.includes(saved)) return saved;
+    return defaultStageVariant?.optionValue || defaultStageVariant?.size || stageSizeOptions[0] || '';
+  }, [stageSizeOptions, featuredProduct, stageSelectedSizeByProd, defaultStageVariant?.optionValue, defaultStageVariant?.size]);
+  const activeStageVariantId = useMemo(() => {
+    if (!featuredProduct) return '';
+    if (stageColorOptions.length > 0 || stageSizeOptions.length > 0) {
+      const resolved = findProductVariant(featuredProduct, {
+        colorSlugOrName: activeStageColor?.slug || '',
+        sizeOrOptionValue: activeStageSize,
+      });
+      if (resolved?.id) return resolved.id;
+    }
+    return (
+      (featuredProduct?.variants?.some((v) => v.id === stageSelectedVariantId)
+        ? stageSelectedVariantId
+        : '') ||
+      defaultStageVariant?.id ||
+      ''
+    );
+  }, [
+    featuredProduct,
+    stageColorOptions.length,
+    stageSizeOptions.length,
+    activeStageColor?.slug,
+    activeStageSize,
+    stageSelectedVariantId,
+    defaultStageVariant?.id,
+  ]);
   const stageCartEntry = useMemo(
     () =>
       featuredProduct
@@ -367,10 +407,12 @@ export function RunwayLookbook({
     [items, featuredProduct, activeStageVariantId]
   );
 
-  const activeImages = useMemo(
-    () => getProductImages(featuredProduct, activeLook?.modelImage),
-    [featuredProduct, activeLook?.modelImage]
-  );
+  const activeImages = useMemo(() => {
+    if (featuredProduct && activeStageColor) {
+      return resolveColorGalleryImages(featuredProduct, activeStageColor);
+    }
+    return getProductImages(featuredProduct, activeLook?.modelImage);
+  }, [featuredProduct, activeStageColor, activeLook?.modelImage]);
 
   const activeMediaSlides = useMemo(() => {
     const slides = activeImages.map((url) => ({ type: 'image', url }));
@@ -441,9 +483,12 @@ export function RunwayLookbook({
     return () => window.clearTimeout(id);
   }, [featuredProduct]);
 
-  const handleAddProduct = (e, product) => {
+  const handleAddProduct = (e, product, activeColor = null) => {
     e.stopPropagation();
-    const res = addToCart(product.id);
+    const targetVariant = activeColor
+      ? findProductVariant(product, { colorSlugOrName: activeColor.slug })
+      : null;
+    const res = addToCart(product.id, targetVariant?.id);
     if (!res.ok) {
       setCartError(res.error || 'Could not add product.');
       const errTimer = window.setTimeout(() => setCartError(null), 2200);
@@ -484,9 +529,9 @@ export function RunwayLookbook({
     timersRef.current.set('stage-add', nextTimer);
   };
 
-  const handleDecrementProduct = (e, product) => {
+  const handleDecrementProduct = (e, product, existingEntry = null) => {
     e.stopPropagation();
-    const entry = cartEntryByProductId.get(product.id);
+    const entry = existingEntry || cartEntryByProductId.get(product.id);
     if (!entry) return;
     if (entry.quantity <= 1) {
       removeFromCart(entry.productId, entry.variantId);
@@ -659,37 +704,42 @@ export function RunwayLookbook({
         ) : (
         <div className="rlb-mgrid">
           {filteredProducts.slice(0, mobileVisibleCount).map((product, index) => {
-            const cartEntry = cartEntryByProductId.get(product.id);
+            const colorOpts = product.colorOptions || [];
+            const activeColor =
+              (cardColorByProdId[product.id] &&
+                colorOpts.find((c) => c.slug === cardColorByProdId[product.id])) ||
+              colorOpts[0] ||
+              null;
+            const targetVariant = activeColor
+              ? findProductVariant(product, { colorSlugOrName: activeColor.slug })
+              : null;
+            const cartEntry =
+              (targetVariant &&
+                items.find(
+                  (entry) => entry.productId === product.id && entry.variantId === targetVariant.id
+                )) ||
+              cartEntryByProductId.get(product.id);
             const qtyInCart = cartEntry?.quantity || 0;
             const photoCount = getProductImages(product, product.image).length;
+            const cardImage = activeColor?.image || product.image || FALLBACK_WATCH_IMAGE;
+            const cardFormattedPrice = activeColor?.formattedPrice || product.formattedPrice;
+            const cardFormattedOrig = activeColor
+              ? activeColor.formattedOriginalPrice
+              : product.formattedOriginalPrice;
             return (
               <article
                 key={product.id}
                 className="rlb-mgrid-card"
                 style={{ '--stagger': Math.min(index, 5) }}
-                onClick={() => navigate(`/product/${product.id}`)}
+                onClick={() =>
+                  navigate(
+                    `/product/${product.id}${
+                      activeColor ? `?color=${encodeURIComponent(activeColor.slug)}` : ''
+                    }`
+                  )
+                }
               >
                 <div className="rlb-mgrid-square">
-                  {(photoCount > 1 || product.videoUrl) && (
-                    <span
-                      className="rlb-mgrid-photos"
-                      aria-label={product.videoUrl ? `${photoCount} photos and video` : `${photoCount} photos`}
-                    >
-                      {photoCount > 1 && (
-                        <>
-                          <Images size={11} strokeWidth={1.6} />
-                          <span>{photoCount}</span>
-                        </>
-                      )}
-                      {product.videoUrl && (
-                        <>
-                          <Play size={10} strokeWidth={1.7} />
-                          <span>Video</span>
-                        </>
-                      )}
-                    </span>
-                  )}
-
                   {qtyInCart > 0 ? (
                     <div
                       className="rlb-mgrid-qty"
@@ -701,7 +751,7 @@ export function RunwayLookbook({
                         type="button"
                         className="rlb-qty-btn"
                         aria-label={qtyInCart <= 1 ? `Remove ${product.title} from bag` : `Decrease ${product.title} quantity`}
-                        onClick={(e) => handleDecrementProduct(e, product)}
+                        onClick={(e) => handleDecrementProduct(e, product, cartEntry)}
                       >
                         {qtyInCart <= 1 ? (
                           <Trash2 size={13} strokeWidth={1.6} />
@@ -716,7 +766,7 @@ export function RunwayLookbook({
                         type="button"
                         className="rlb-qty-btn"
                         aria-label={`Increase ${product.title} quantity`}
-                        onClick={(e) => handleAddProduct(e, product)}
+                        onClick={(e) => handleAddProduct(e, product, activeColor)}
                       >
                         <Plus size={13} strokeWidth={1.8} />
                       </button>
@@ -726,14 +776,14 @@ export function RunwayLookbook({
                       type="button"
                       className="rlb-mgrid-add"
                       aria-label={`Add ${product.title} to bag`}
-                      onClick={(e) => handleAddProduct(e, product)}
+                      onClick={(e) => handleAddProduct(e, product, activeColor)}
                     >
                       <Plus size={16} strokeWidth={1.5} />
                     </button>
                   )}
 
                   <img
-                    src={product.image || FALLBACK_WATCH_IMAGE}
+                    src={cardImage}
                     alt={product.title}
                     className="rlb-mgrid-img"
                     loading={index < 6 ? 'eager' : 'lazy'}
@@ -742,15 +792,25 @@ export function RunwayLookbook({
                 </div>
 
                 <div className="rlb-mgrid-info">
+                  <ProductCardColorSwatches
+                    colors={colorOpts}
+                    activeColor={activeColor}
+                    productTitle={product.title}
+                    onSelectColor={(slug) =>
+                      setCardColorByProdId((prev) => ({ ...prev, [product.id]: slug }))
+                    }
+                  />
                   <span className="rlb-mgrid-cat">
                     {String(index + 1).padStart(2, '0')} · {product.category}
+                    {photoCount > 1 ? ` · ${photoCount} photos` : ''}
+                    {product.videoUrl ? ' · Video' : ''}
                   </span>
                   <h2 className="rlb-mgrid-title">{product.title}</h2>
                   <div className="rlb-mgrid-foot">
                     <div className="rlb-price-pair">
-                      <span className="rlb-mgrid-price">{product.formattedPrice}</span>
-                      {product.formattedOriginalPrice && (
-                        <span className="rlb-mgrid-orig">{product.formattedOriginalPrice}</span>
+                      <span className="rlb-mgrid-price">{cardFormattedPrice}</span>
+                      {cardFormattedOrig && (
+                        <span className="rlb-mgrid-orig">{cardFormattedOrig}</span>
                       )}
                     </div>
                     <span className="rlb-mgrid-view-cue" aria-hidden="true">
@@ -957,7 +1017,13 @@ export function RunwayLookbook({
                           aria-label={`Open ${featuredProduct?.title || activeLook.title} details`}
                           onClick={() => {
                             if (showcaseSwipe.wasSwipedRef.current) return;
-                            if (featuredProduct) navigate(`/product/${featuredProduct.id}`);
+                            if (featuredProduct) {
+                              navigate(
+                                `/product/${featuredProduct.id}${
+                                  activeStageColor ? `?color=${encodeURIComponent(activeStageColor.slug)}` : ''
+                                }`
+                              );
+                            }
                           }}
                         >
                           <img
@@ -1020,15 +1086,32 @@ export function RunwayLookbook({
               <h1 className="rlb-detail-title">{featuredProduct.title}</h1>
               <p className="rlb-detail-subtitle">{featuredProduct.subtitle}</p>
               <div className="rlb-detail-price-row">
-                <p className="rlb-detail-price">{featuredProduct.formattedPrice}</p>
-                {featuredProduct.formattedOriginalPrice && (
+                <p className="rlb-detail-price">
+                  {activeStageColor?.formattedPrice || featuredProduct.formattedPrice}
+                </p>
+                {(activeStageColor
+                  ? activeStageColor.formattedOriginalPrice
+                  : featuredProduct.formattedOriginalPrice) && (
                   <>
                     <span className="rlb-detail-orig">
-                      {featuredProduct.formattedOriginalPrice}
+                      {activeStageColor
+                        ? activeStageColor.formattedOriginalPrice
+                        : featuredProduct.formattedOriginalPrice}
                     </span>
-                    {getDiscountPercent(featuredProduct.price, featuredProduct.originalPrice) > 0 && (
+                    {getDiscountPercent(
+                      activeStageColor?.price ?? featuredProduct.price,
+                      activeStageColor
+                        ? activeStageColor.originalPrice
+                        : featuredProduct.originalPrice
+                    ) > 0 && (
                       <span className="rlb-discount-pill">
-                        {getDiscountPercent(featuredProduct.price, featuredProduct.originalPrice)}% off
+                        {getDiscountPercent(
+                          activeStageColor?.price ?? featuredProduct.price,
+                          activeStageColor
+                            ? activeStageColor.originalPrice
+                            : featuredProduct.originalPrice
+                        )}
+                        % off
                       </span>
                     )}
                   </>
@@ -1047,7 +1130,53 @@ export function RunwayLookbook({
                 </ul>
               )}
 
-              {featuredProduct.variants?.length > 1 && (
+              <ProductColorSelector
+                colors={stageColorOptions}
+                activeColor={activeStageColor}
+                onSelectColor={(slug) => {
+                  setStageSelectedColorByProd((prev) => ({
+                    ...prev,
+                    [featuredProduct.id]: slug,
+                  }));
+                  setActivePhotoIndex(0);
+                }}
+                onImageError={handleWatchImageError}
+              />
+
+              {stageSizeOptions.length > 1 ? (
+                <div className="rlb-detail-sizes">
+                  <span className="rlb-detail-size-label">
+                    {featuredProduct.variantLabel ||
+                      (featuredProduct.isShoe ? 'Select Size (EU / UK)' : 'Select Size')}
+                    {activeStageSize ? `: ${activeStageSize}` : ''}
+                  </span>
+                  <div
+                    className="rlb-detail-size-list"
+                    role="radiogroup"
+                    aria-label={featuredProduct.variantLabel || 'Product options'}
+                  >
+                    {stageSizeOptions.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        role="radio"
+                        aria-checked={activeStageSize === opt}
+                        className={`rlb-size-btn ${
+                          activeStageSize === opt ? 'is-selected' : ''
+                        }`}
+                        onClick={() =>
+                          setStageSelectedSizeByProd((prev) => ({
+                            ...prev,
+                            [featuredProduct.id]: opt,
+                          }))
+                        }
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : stageColorOptions.length === 0 && featuredProduct.variants?.length > 1 ? (
                 <div className="rlb-detail-sizes">
                   <span className="rlb-detail-size-label">
                     {featuredProduct.variantLabel ||
@@ -1074,7 +1203,7 @@ export function RunwayLookbook({
                     ))}
                   </div>
                 </div>
-              )}
+              ) : null}
 
               <div className="rlb-stage-actions">
                 <button
